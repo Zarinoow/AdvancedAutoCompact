@@ -131,7 +131,7 @@ Inputs: config, limits snapshot, session snapshot, other sessions, now.
   "maxReadingAgeMinutes": 15,
   "workHours": { "start": "08:00", "end": "23:00", "days": [0, 1, 2, 3, 4, 5, 6] },
   "injector": "auto",
-  "injectDelaySeconds": 2,
+  "injectDelaySeconds": 3,
   "autoResume": true,
   "resumeDelayMinutes": 2,
   "resumePrompt": "The usage limit has reset. Continue the task you were working on.",

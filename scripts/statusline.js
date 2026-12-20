@@ -47,7 +47,7 @@ async function run() {
     // Fall through to the default line.
   }
 
-  const paused = session && (session.phase === 'frozen' || session.phase === 'freezing');
+  const paused = Boolean(session && session.phase === 'frozen');
   if (config && config.chainStatusLine) {
     const chained = runChained(config.chainStatusLine, raw);
     process.stdout.write(paused ? `${chained} · AAC paused` : chained);

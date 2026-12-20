@@ -112,7 +112,7 @@ test('holds a small session while another session waits for its compaction', () 
 test('holds a waiting session while another session waits for its compaction', () => {
   const result = decide(scenario({
     limitsPatch: { fiveHour: { usedPercentage: 99, resetsAt: NOW + 1800 } },
-    otherSessions: [{ sessionId: 'other', phase: 'freezing', frozenAt: NOW - 60 }],
+    otherSessions: [{ sessionId: 'other', phase: 'frozen', frozenAt: NOW - 60 }],
   }));
   assert.equal(result.action, 'hold');
 });
