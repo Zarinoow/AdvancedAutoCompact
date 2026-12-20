@@ -18,7 +18,7 @@ before the limit is reached, so that resuming only costs the summary.
 - Stop the main agent **and every subagent** once compaction is decided, so nothing eats the
   remaining budget before compaction runs.
 - Work in kitty, tmux, the JetBrains IDE terminal, IDE chat panels and the desktop app.
-- Optional: auto-resume the work when the window resets (within working hours).
+- Optional: auto-resume the work when the window resets (within working hours, kitty/tmux).
 - Optional: extra summary instructions for compactions triggered by the plugin.
 
 ## Non-goals / anti-goals
@@ -36,7 +36,7 @@ before the limit is reached, so that resuming only costs the summary.
   the plugin's recorder.
 - No hook output can run `/compact`. Lowering `autoCompactWindow` while a session runs has no
   effect (tested). A `/compact` scheduled with `CronCreate` is delivered as plain text, not as
-  a command (tested). A cron prompt *does* reach the model, so it works for auto-resume.
+  a command (tested). (A cron prompt does reach the model, but see the revision below.)
 - A `PostToolUse` hook returning `{"continue": false}` stops the turn right after a tool, and
   text typed into the terminal afterwards (`tmux send-keys`) runs `/compact` (tested).
 - Built-in **idle compaction** (`idleCompaction`, default on) compacts a conversation of at
@@ -63,6 +63,7 @@ before the limit is reached, so that resuming only costs the summary.
   `PreCompact`, `PostCompact`.
 - Pure decision module (`lib/decide.js`): no I/O, fully unit tested.
 - Injectors (`lib/inject.js`): kitty (`kitty @ send-text`), tmux (`send-keys`), none.
+- Resume waiter (`lib/resume.js`, `scripts/resume-waiter.js`).
 - `/advanced-auto-compact:setup` command: installs the shim, wires `statusLine` (keeping the
   previous command for chaining), writes a default config.
 - `/advanced-auto-compact:status` command: prints the current reading and decision.
@@ -95,28 +96,43 @@ Inputs: config, limits snapshot, session snapshot, other sessions, now.
 
 ### Session phases
 
-`running` → (`compact` decided) `frozen` → (compaction done, `PostCompact`) `compacted` →
-(window reset or user prompt) `running`. `hold` sessions are `frozen` without injection.
-`wait` sessions stay `running` with `resumeScheduled`.
+`running` → (`compact` or `hold` decided) `frozen` → (`PostCompact`, or a prompt from the user)
+`running`. `hold` sessions are frozen without typing `/compact`. `wait` sessions stay
+`running` with a resume scheduled. After a plugin compaction, `compactedFor` stops the
+same usage window from triggering another one.
 
 ### Hooks behaviour
 
 - `PreToolUse` (main and subagents): if frozen → deny the call (`permissionDecision: deny`)
-  and `continue: false`, except `CronCreate` while a resume is being scheduled.
-- `PostToolUse` (main and subagents): evaluate `decide`; on `compact`/`hold` → set frozen,
-  return `continue: false` with a `stopReason`. If auto-resume applies and is not scheduled,
-  add `additionalContext` asking the model to call `CronCreate` once (one-shot at
-  `resumeAt + resumeDelayMinutes`, prompt = `resumePrompt`) before stopping — for `wait`
-  this does not stop the turn.
-- `Stop` (main turn ended): evaluate too (covers turns without tools); if frozen and an
-  injector is available → spawn a detached process that waits `injectDelaySeconds` and types
-  `/compact`. Otherwise log that idle compaction will handle it.
-- `UserPromptSubmit`: a prompt from the user (or a cron resume) unfreezes the session and
-  shows a `systemMessage` if the limit is still hot.
+  and `continue: false`. From the main agent it also types `/compact` (once): the `Stop`
+  hook does not run after `continue: false`.
+- `PostToolUse` (main and subagents): evaluate `decide`; on `compact`/`hold` → freeze, return
+  `continue: false`, type `/compact` from the main agent, schedule the resume. On `wait` →
+  schedule the resume only.
+- `Stop` (main turn ended): same evaluation, covers turns without tools.
+- `UserPromptSubmit`: a human prompt unfreezes the session until the window resets and is
+  recorded (`lastUserPromptAt`) so a pending auto-resume is skipped. Prompts Claude Code sends
+  by itself (they start with a tag, e.g. `<task-notification>`) are blocked while frozen.
+  The typed `/compact` is ignored.
 - `PreCompact`: if the session is frozen by the plugin and `summaryInstructions` is on, print
-  short extra instructions (current task, next steps, touched files, paused because of the
-  usage limit). Normal compactions are untouched.
-- `PostCompact` / `SessionStart(compact)`: mark `compacted`, clear frozen.
+  short extra instructions. Normal compactions are untouched.
+- `PostCompact` / `SessionStart(compact)`: back to `running`, record `compactedFor`.
+
+### Auto-resume
+
+A detached `scripts/resume-waiter.js` waits (wall-clock checks every 30 s, safe across
+suspend) until `resumeAt + resumeDelayMinutes`, then types `resumePrompt` through kitty or
+tmux, only if Claude Code is still the foreground process of that terminal and the user has
+not sent a prompt since. Without kitty or tmux there is no auto-resume.
+
+### Revision (after live tests)
+
+The first version asked the model, through hook `additionalContext`, to schedule its own
+resume with `CronCreate`. Live tests showed the model rightly treats such hook text as
+untrusted and ignores it (even with a CLAUDE.md line), and that this extra turn spent budget
+after the decision. It was replaced by the terminal waiter above, and the freeze became
+immediate. Live tests also showed the `Stop` hook does not fire after `continue: false`, and
+that a finishing background agent arrives as a `UserPromptSubmit`, hence the rules above.
 
 ### Config defaults
 
