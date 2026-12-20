@@ -7,6 +7,8 @@
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
 const { handleEvent } = require('../lib/handlers');
+const { findClaudeProcess } = require('../lib/claude-process');
+const { detectTerminal } = require('../lib/terminals');
 const store = require('../lib/store');
 
 function readStdin() {
@@ -26,11 +28,16 @@ async function main() {
     const input = JSON.parse(raw);
     paths = getPaths(process.env);
     const event = process.argv[2] || input.hook_event_name;
+    const config = loadConfig(paths);
     const ctx = {
-      config: loadConfig(paths),
+      config,
       paths,
       now: Math.floor(Date.now() / 1000),
       env: process.env,
+      locate: () => {
+        const claude = findClaudeProcess();
+        return { claude, terminal: detectTerminal(process.env, config, process.platform, claude) };
+      },
     };
     const output = handleEvent(event, input, ctx);
     if (output && output.stdout) process.stdout.write(output.stdout);

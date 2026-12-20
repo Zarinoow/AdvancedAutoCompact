@@ -14,7 +14,10 @@ const NOW = 1_000_000;
 const ALL_DAY = { start: '00:00', end: '00:00', days: [0, 1, 2, 3, 4, 5, 6] };
 const FROZEN = { phase: 'frozen', frozenAt: NOW, freezeAction: 'compact', pendingResumeAt: NOW + 7200 };
 
-function setup({ config = {}, env = { TMUX_PANE: '%1' }, fiveHour = { usedPercentage: 98.5, resetsAt: NOW + 7200 }, session = {} } = {}) {
+const TMUX = { kind: 'tmux', target: '%1' };
+const CLAUDE = { pid: 4242, pgid: 4242, tty: 'pts/1' };
+
+function setup({ config = {}, terminal = TMUX, claude = CLAUDE, fiveHour = { usedPercentage: 98.5, resetsAt: NOW + 7200 }, session = {} } = {}) {
   const paths = makeTempPaths();
   store.writeLimits(paths, { observedAt: NOW - 10, fiveHour, sevenDay: { usedPercentage: 10, resetsAt: NOW + 86400 } });
   store.updateSession(paths, 's1', { contextTokens: 300000, cacheExpiresAt: NOW + 3600, observedAt: NOW - 10, ...session });
@@ -23,7 +26,8 @@ function setup({ config = {}, env = { TMUX_PANE: '%1' }, fiveHour = { usedPercen
     config: { ...DEFAULT_CONFIG, workHours: ALL_DAY, ...config },
     paths,
     now: NOW,
-    env,
+    env: {},
+    locate: () => ({ terminal, claude }),
     spawnFn: (cmd, args, options) => { spawned.push({ cmd, args, options }); return { unref() {} }; },
   };
   const fire = (event, input = {}) => {
@@ -31,8 +35,9 @@ function setup({ config = {}, env = { TMUX_PANE: '%1' }, fiveHour = { usedPercen
     return out && out.stdout ? (event === 'PreCompact' ? out.stdout : JSON.parse(out.stdout)) : null;
   };
   const phase = () => (store.readSession(paths, 's1') || {}).phase;
-  const injections = () => spawned.filter((s) => s.cmd === 'sh');
-  const resumes = () => spawned.filter((s) => s.cmd === process.execPath).map((s) => JSON.parse(s.args[1]));
+  const jobs = () => spawned.map((s) => JSON.parse(s.args[1]));
+  const injections = () => jobs().filter((job) => job.label === 'compact');
+  const resumes = () => jobs().filter((job) => job.label === 'resume');
   const logText = () => (fs.existsSync(paths.logFile) ? fs.readFileSync(paths.logFile, 'utf8') : '');
   return { paths, ctx, fire, phase, injections, resumes, logText };
 }
@@ -43,13 +48,25 @@ test('a hot PostToolUse freezes at once, types /compact and schedules the resume
   assert.equal(out.continue, false);
   assert.equal(phase(), 'frozen');
   assert.equal(injections().length, 1);
-  assert.match(injections()[0].args[1], /'\/compact'/);
+  assert.deepEqual(injections(), [{
+    label: 'compact',
+    at: NOW + 3,
+    terminal: TMUX,
+    claude: CLAUDE,
+    text: '/compact',
+    sessionId: 's1',
+    scheduledAt: NOW,
+    requireNoUserPrompt: false,
+  }]);
   assert.deepEqual(resumes(), [{
+    label: 'resume',
     at: NOW + 7200 + 120,
-    injector: { kind: 'tmux', target: '%1' },
+    terminal: TMUX,
+    claude: CLAUDE,
     text: DEFAULT_CONFIG.resumePrompt,
     sessionId: 's1',
     scheduledAt: NOW,
+    requireNoUserPrompt: true,
   }]);
 });
 
@@ -108,13 +125,29 @@ test('wait keeps working and schedules the resume once', () => {
   assert.equal(injections().length, 0);
 });
 
-test('without an injector: idle compaction fallback and no resume', () => {
-  const { fire, injections, resumes, logText } = setup({ env: {} });
+test('without a supported terminal: idle compaction fallback and no resume', () => {
+  const { fire, injections, resumes, logText } = setup({ terminal: { kind: 'none' } });
   fire('PostToolUse', { tool_name: 'Bash' });
   assert.equal(injections().length, 0);
   assert.deepEqual(resumes(), []);
   assert.match(logText(), /idle-compaction-fallback/);
   assert.match(logText(), /auto-resume-unavailable/);
+});
+
+test('no resume when the Claude process cannot be found', () => {
+  const { fire, injections, resumes, logText } = setup({ claude: null });
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(injections().length, 1);
+  assert.deepEqual(resumes(), []);
+  assert.match(logText(), /claude-process-unknown/);
+});
+
+test('the terminal is looked up only when something must be typed', () => {
+  let lookups = 0;
+  const { ctx, fire } = setup({ fiveHour: { usedPercentage: 10, resetsAt: NOW + 7200 } });
+  ctx.locate = () => { lookups += 1; return { terminal: TMUX, claude: CLAUDE }; };
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(lookups, 0);
 });
 
 test('hold freezes without typing /compact', () => {

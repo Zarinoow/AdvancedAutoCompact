@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
 const { decide } = require('../lib/decide');
-const { detectInjector } = require('../lib/inject');
+const { findClaudeProcess } = require('../lib/claude-process');
+const { detectTerminal } = require('../lib/terminals');
 const store = require('../lib/store');
 
 const RECENT_SECONDS = 24 * 3600;
@@ -32,7 +33,8 @@ function main() {
   lines.push(`Status line recorder: ${fs.existsSync(paths.shimFile) ? 'installed' : 'NOT installed (run /advanced-auto-compact:setup)'}`);
   lines.push(`Thresholds: 5h ${config.fiveHourThreshold}%, weekly ${config.weeklyThreshold}%, min context ${config.minContextTokens} tokens`);
   lines.push(`Work hours: ${config.workHours.start}-${config.workHours.end} on days ${config.workHours.days.join(',')}`);
-  lines.push(`Injector from this shell: ${detectInjector(process.env, config).kind}`);
+  const terminal = detectTerminal(process.env, config, process.platform, findClaudeProcess());
+  lines.push(`Terminal: ${terminal.kind === 'none' ? 'none (compaction falls back to idle compaction, no auto-resume)' : terminal.kind}`);
   if (limits) {
     lines.push(`Usage (observed ${formatTime(limits.observedAt)}): ${formatWindow('5h', limits.fiveHour)}; ${formatWindow('weekly', limits.sevenDay)}`);
   } else {
