@@ -164,3 +164,7 @@ that a finishing background agent arrives as a `UserPromptSubmit`, hence the rul
   blocks Claude Code.
 - Limitation documented: without kitty/tmux, compaction happens ~1h after the freeze (idle
   compaction); usage from other clients in that hour may still exhaust the window.
+
+## Revision: more terminals
+
+Typing (`/compact` and the resume prompt) goes through one detached Node process, `scripts/typer.js`, for every terminal, so it needs no POSIX shell. `lib/terminals.js` detects the terminal from its environment (tmux, WezTerm, kitty, Konsole, iTerm2, Terminal.app, Windows console, in that order) and builds the commands: `tmux send-keys`, `wezterm cli send-text`, `kitty @ send-text`, Konsole's D-Bus `sendText` (needs `EnableSecuritySensitiveDBusAPI=true`), AppleScript for the two macOS terminals, and `WriteConsoleInput` from PowerShell on Windows. `lib/claude-process.js` finds the CLI process by walking up from the hook; before typing, the typer checks that this process still owns its terminal's foreground process group (on Windows: that it is still alive). Konsole was verified live; WezTerm, the macOS terminals and Windows are untested.
