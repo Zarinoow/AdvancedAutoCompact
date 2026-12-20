@@ -143,6 +143,17 @@ test('any user prompt is recorded so a pending resume is skipped', () => {
   assert.equal(store.readSession(paths, 's1').lastUserPromptAt, NOW);
 });
 
+test('background notifications are blocked while frozen and never count as the user', () => {
+  const { fire, phase, paths } = setup({ session: FROZEN });
+  const out = fire('UserPromptSubmit', { prompt: '<task-notification>\n<task-id>x</task-id>' });
+  assert.equal(out.decision, 'block');
+  assert.equal(phase(), 'frozen');
+  assert.equal(store.readSession(paths, 's1').lastUserPromptAt, undefined);
+  const running = setup();
+  assert.equal(running.fire('UserPromptSubmit', { prompt: '<task-notification>done' }), null);
+  assert.equal(store.readSession(running.paths, 's1').lastUserPromptAt, undefined);
+});
+
 test('the injected /compact does not unfreeze the session', () => {
   const { fire, phase, paths } = setup({ session: FROZEN });
   assert.equal(fire('UserPromptSubmit', { prompt: '/compact' }), null);
