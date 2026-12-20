@@ -1,0 +1,11 @@
+{
+  "name": "advanced-auto-compact",
+  "version": "0.1.0",
+  "description": "Claude Code plugin that compacts a session while the prompt cache is warm, right before the 5-hour or weekly usage limit is reached.",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

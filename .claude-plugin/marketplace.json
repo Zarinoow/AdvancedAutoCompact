@@ -1,0 +1,13 @@
+{
+  "name": "advanced-auto-compact",
+  "description": "Local marketplace for the Advanced Auto Compact plugin",
+  "owner": { "name": "Zarinoow" },
+  "plugins": [
+    {
+      "name": "advanced-auto-compact",
+      "description": "Compacts the session while the prompt cache is warm, right before the usage limit is reached.",
+      "version": "0.1.0",
+      "source": "./"
+    }
+  ]
+}
