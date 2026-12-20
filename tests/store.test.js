@@ -50,3 +50,13 @@ test('appendLog writes one JSON line per entry', () => {
   assert.equal(lines.length, 2);
   assert.equal(lines[1].b, 2);
 });
+
+test('pruneSessions removes sessions not seen for the retention period', () => {
+  const paths = makeTempPaths();
+  store.updateSession(paths, 'old', { observedAt: 100 });
+  store.updateSession(paths, 'recent', { observedAt: 900 });
+  store.updateSession(paths, 'frozen-recently', { observedAt: 100, frozenAt: 950 });
+  store.pruneSessions(paths, 1000, 500);
+  const ids = store.listSessions(paths).map((s) => s.sessionId).sort();
+  assert.deepEqual(ids, ['frozen-recently', 'recent']);
+});
