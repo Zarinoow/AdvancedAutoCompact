@@ -99,14 +99,47 @@ test('no resume is scheduled when the reset falls outside work hours', () => {
   assert.equal(phase(), 'frozen');
 });
 
-test('a subagent detecting the limit freezes the session without typing', () => {
+test('a subagent detecting the limit stops, and the main agent schedules the resume', () => {
   const { fire, phase, spawned } = setup();
   const out = fire('PostToolUse', { tool_name: 'Bash', agent_id: 'a1' });
   assert.equal(out.continue, false);
+  assert.equal(phase(), 'freezing');
+  assert.equal(spawned.length, 0);
+  const main = fire('PostToolUse', { tool_name: 'Agent' });
+  assert.match(main.hookSpecificOutput.additionalContext, /CronCreate/);
+  assert.equal(fire('PostToolUse', { tool_name: 'Read' }), null);
+  fire('PostToolUse', { tool_name: 'CronCreate' });
+  assert.equal(phase(), 'frozen');
+  assert.equal(spawned.length, 1);
+});
+
+test('a subagent freeze without auto-resume types /compact when the main turn stops', () => {
+  const { fire, phase, spawned } = setup({ config: { autoResume: false } });
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash', agent_id: 'a1' }).continue, false);
   assert.equal(phase(), 'frozen');
   assert.equal(spawned.length, 0);
   fire('Stop', {});
   assert.equal(spawned.length, 1);
+});
+
+test('Stop asks for the resume when a subagent started the freeze', () => {
+  const { fire, phase } = setup();
+  fire('PostToolUse', { tool_name: 'Bash', agent_id: 'a1' });
+  const out = fire('Stop', { stop_hook_active: false });
+  assert.equal(out.decision, 'block');
+  assert.equal(phase(), 'freezing');
+});
+
+test('does not compact twice for the same usage window', () => {
+  const { fire, phase } = setup({ config: { autoResume: false }, session: { compactedFor: NOW + 7200 } });
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }), null);
+  assert.ok(!['freezing', 'frozen'].includes(phase()));
+});
+
+test('PostCompact remembers the window it compacted for', () => {
+  const { fire, paths } = setup({ session: { phase: 'frozen', frozenAt: NOW, freezeAction: 'compact', pendingResumeAt: NOW + 7200 } });
+  fire('PostCompact', { trigger: 'manual' });
+  assert.equal(store.readSession(paths, 's1').compactedFor, NOW + 7200);
 });
 
 test('wait asks for a resume once and keeps working', () => {
