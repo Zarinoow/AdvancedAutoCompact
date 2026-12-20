@@ -160,6 +160,10 @@ claude --plugin-dir .
 
 No dependencies, plain Node.js. The design notes live in [`docs/superpowers/specs`](docs/superpowers/specs/2026-12-20-advanced-auto-compact-design.md).
 
+### License
+
+[MIT](LICENSE)
+
 ---
 
 ## Français
@@ -309,3 +313,7 @@ claude --plugin-dir .
 ```
 
 Aucune dépendance, du Node.js pur. Les notes de conception sont dans [`docs/superpowers/specs`](docs/superpowers/specs/2026-12-20-advanced-auto-compact-design.md).
+
+### Licence
+
+[MIT](LICENSE)
