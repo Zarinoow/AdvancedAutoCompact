@@ -1,16 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-// Back end of the `/aac` command: shows and changes the config, and runs the plugin's tools.
-//   aac.js [show]                   the current settings
-//   aac.js on | off                 turn the plugin on or off
-//   aac.js <setting> [value]        show or change one setting (`context 300` = 300k tokens)
-//   aac.js <group> [values]         show or change a group (`work 8h-23h mon-fri`, `limits 95 98`)
-//   aac.js reset [setting|group|all]
-//   aac.js status | log [lines] | setup | uninstall
-//   aac.js json                     settings, groups and choices for the menu, as JSON
-//   aac.js set <setting> <value> [<setting> <value>...]   quiet change, answers JSON (menu)
-
 const fs = require('node:fs');
 const path = require('node:path');
 const { getPaths } = require('../lib/paths');
@@ -99,7 +89,6 @@ function runTool(name, paths) {
   return { output: messages.join('\n') };
 }
 
-/** Run one `/aac` invocation; returns `{ output, isError }`. */
 function runAac(argv, paths) {
   const [first, ...rest] = argv;
   const command = (first || '').toLowerCase();

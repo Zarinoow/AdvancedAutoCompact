@@ -1,5 +1,4 @@
-// The `/aac` menu, run by the engine itself: `claude plugin test .`
-// (`npm test` runs the Node tests; this one needs Claude Code).
+// Run with `claude plugin test .` (not part of npm test).
 
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
@@ -53,10 +52,8 @@ const PANE = {
   },
 } as const
 
-/** `/aac <args>` as typed at the prompt. */
 const AAC = { command: 'aac', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 160 } } as const
 
-/** Stand in for the engine and for `scripts/aac.js`; returns the argument lists it was run with. */
 function engine(on: On, setErrors: string[] = []): string[][] {
   const runs: string[][] = []
   on('command.register', () => ({ value: { command: 'aac' } }))

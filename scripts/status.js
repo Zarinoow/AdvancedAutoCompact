@@ -21,7 +21,6 @@ function formatWindow(label, window) {
   return window ? `${label}: ${window.usedPercentage}% (resets ${formatTime(window.resetsAt)})` : `${label}: -`;
 }
 
-/** Build the status report for the data root in `env`. */
 function buildStatus(env = process.env) {
   const paths = getPaths(env);
   const config = loadConfig(paths);

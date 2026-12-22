@@ -1,8 +1,3 @@
-// The `/aac` command: change the plugin's settings from the prompt (`/aac on`,
-// `/aac context 300`) or in a menu pane drawn above it (`/aac`, `/aac context`).
-// Reading, checking and writing the config is `scripts/aac.js`'s job; this
-// module only draws the menu and turns keys into values.
-
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
@@ -14,11 +9,8 @@ const CLI_WORDS = ['on', 'off', 'help', 'show', 'list', 'settings', 'status', 'l
 const KEYS = ['up', 'down', 'left', 'right', 'return', 'space', 'pageup', 'pagedown', 'home', 'end', 'h', 'j', 'k', 'l']
 const LABEL_WIDTH = 24
 
-// Change the tag when AacMenu changes: it declines what an earlier version
-// stored, which outlives a reload.
+// Bump the shape when AacMenu changes: stored state outlives a reload.
 const menu = atom({ plugin: 'advanced-auto-compact', key: 'menu' } as const, null, { shape: 'menu-2' })
-
-/* ---------- the back end ---------- */
 
 type Run = { ok: boolean; out: string }
 
@@ -43,11 +35,9 @@ async function describe($: EngineInterface): Promise<Described | string> {
   }
 }
 
-// Writes leave the menu one at a time; values changed meanwhile go together in the next one.
 let pending = new Map<string, string>()
 let isWriting = false
 
-/** Write `name value` pairs; resolves to the errors, empty once everything is saved. */
 async function writeValues($: EngineInterface, pairs: string[]): Promise<string[]> {
   const run = await cli($, ['set', ...pairs])
   if (!run.ok) return [run.out || 'scripts/aac.js failed']
@@ -72,7 +62,6 @@ async function flush($: EngineInterface): Promise<void> {
   }
 }
 
-/** Close the picker, save its value, then say how the write went. */
 async function savePicked($: EngineInterface, chosen: AacSetting): Promise<void> {
   await update($, menu, () => null)
   void $.ui.close({ id: PANE })
@@ -85,13 +74,10 @@ function save($: EngineInterface, name: string, value: string): void {
   if (!isWriting) void flush($)
 }
 
-/* ---------- the menu's arithmetic ---------- */
-
 function indexOf(setting: AacSetting): number {
   return Math.max(0, setting.choices?.findIndex((c) => c.value === setting.value) ?? 0)
 }
 
-/** The choice index `key` moves `from` to, or null when the key changes nothing. */
 function step(setting: AacSetting, from: number, key: string, shift: boolean): number | null {
   const count = setting.choices?.length ?? 0
   if (count === 0) return null
@@ -120,9 +106,6 @@ function bar(index: number, count: number, width: number): [string, string, stri
   return ['━'.repeat(at), '●', '─'.repeat(width - 1 - at)]
 }
 
-/* ---------- opening ---------- */
-
-/** How many section headers the whole menu draws above `settings`: one per group, when it shows several. */
 function headerCount(settings: readonly AacSetting[]): number {
   const groups = new Set(settings.map((s) => s.group))
   return groups.size > 1 ? groups.size : 0
@@ -154,8 +137,6 @@ async function openMenu(
     ? `${single.label}: pick a value in the pane (Enter saves, Esc cancels).`
     : `${title === TITLE ? 'Settings' : title.slice(TITLE.length + 2)} menu opened (changes are saved as you go, Esc closes).`
 }
-
-/* ---------- drawing ---------- */
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -200,7 +181,6 @@ export const register: Register = (on) => {
         text = await openMenu($, members, null, `${TITLE}: ${group.label}`)
       } else if (single?.choices) text = await openMenu($, settings, single, `${TITLE}: ${single.label}`)
       if (text) return { text, isTextDisplayOnly: true }
-      // A text setting, an unknown word, or no room for the pane: the text answer.
     }
 
     const run = await cli($, args)
@@ -221,7 +201,7 @@ export const register: Register = (on) => {
 
     if (state.mode === 'single') {
       if (e.key === 'return') {
-        // The write outlasts the key's budget: it runs on after the key is taken.
+        // Not awaited: the write outlasts the 50 ms a key hook gets.
         void savePicked($, withChoice(setting, state.draft))
         return {}
       }
