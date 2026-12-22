@@ -54,7 +54,7 @@ test('set (used by the menu) writes several values and reports errors as JSON', 
 test('json describes every setting for the menu', () => {
   const paths = makeTempPaths();
   const { settings } = JSON.parse(runAac(['json'], paths).output);
-  assert.ok(settings.find((s) => s.name === 'context' && s.value === '250000'));
+  assert.ok(settings.find((s) => s.name === 'context' && s.value === '250000tokens'));
 });
 
 test('/aac work sets the hours and days in one command', () => {
@@ -103,4 +103,12 @@ test('/aac status reports on the data root it is given', () => {
 test('json lists the groups with their settings', () => {
   const { groups } = JSON.parse(runAac(['json'], makeTempPaths()).output);
   assert.deepEqual(groups.find((g) => g.name === 'work').settings, ['work-start', 'work-end', 'work-days']);
+});
+
+test('a broken config file stops /aac with an error instead of being replaced', () => {
+  const paths = makeTempPaths();
+  fs.writeFileSync(paths.configFile, '{ "weeklyThreshold": 90, }');
+  assert.throws(() => runAac(['context', '300'], paths), /Cannot parse .*nothing was changed/);
+  assert.throws(() => runAac(['set', 'context', '300'], paths), /Cannot parse/);
+  assert.equal(fs.readFileSync(paths.configFile, 'utf8'), '{ "weeklyThreshold": 90, }');
 });

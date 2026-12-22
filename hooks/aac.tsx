@@ -47,24 +47,37 @@ async function describe($: EngineInterface): Promise<Described | string> {
 let pending = new Map<string, string>()
 let isWriting = false
 
+/** Write `name value` pairs; resolves to the errors, empty once everything is saved. */
+async function writeValues($: EngineInterface, pairs: string[]): Promise<string[]> {
+  const run = await cli($, ['set', ...pairs])
+  if (!run.ok) return [run.out || 'scripts/aac.js failed']
+  try {
+    return (JSON.parse(run.out) as { errors: string[] }).errors
+  } catch {
+    return [run.out]
+  }
+}
+
 async function flush($: EngineInterface): Promise<void> {
   isWriting = true
   try {
     while (pending.size > 0) {
       const batch = [...pending].flat()
       pending = new Map()
-      const run = await cli($, ['set', ...batch])
-      let errors: string[] = []
-      try {
-        errors = run.ok ? (JSON.parse(run.out) as { errors: string[] }).errors : [run.out]
-      } catch {
-        errors = [run.out]
-      }
+      const errors = await writeValues($, batch)
       if (errors.length > 0) await update($, menu, (m) => (m ? { ...m, message: `Not saved: ${errors.join('; ')}` } : m))
     }
   } finally {
     isWriting = false
   }
+}
+
+/** Close the picker, save its value, then say how the write went. */
+async function savePicked($: EngineInterface, chosen: AacSetting): Promise<void> {
+  await update($, menu, () => null)
+  void $.ui.close({ id: PANE })
+  const errors = await writeValues($, [chosen.name, chosen.value])
+  $.ui.toast(errors.length > 0 ? `${chosen.label} not saved: ${errors.join('; ')}` : `${chosen.label}: ${chosen.display}`)
 }
 
 function save($: EngineInterface, name: string, value: string): void {
@@ -208,11 +221,8 @@ export const register: Register = (on) => {
 
     if (state.mode === 'single') {
       if (e.key === 'return') {
-        const chosen = withChoice(setting, state.draft)
-        save($, chosen.name, chosen.value)
-        await update($, menu, () => null)
-        void $.ui.close({ id: PANE })
-        $.ui.toast(`${chosen.label}: ${chosen.display}`)
+        // The write outlasts the key's budget: it runs on after the key is taken.
+        void savePicked($, withChoice(setting, state.draft))
         return {}
       }
       const key = e.key === 'up' || e.key === 'k' ? 'right' : e.key === 'down' || e.key === 'j' ? 'left' : e.key
@@ -301,12 +311,7 @@ export const register: Register = (on) => {
               <Button
                 key="save"
                 variant="primary"
-                onPress={async () => {
-                  const chosen = withChoice(setting, state.draft)
-                  save($, chosen.name, chosen.value)
-                  await update($, menu, () => null)
-                  await $.ui.close({ id: PANE })
-                }}
+                onPress={() => savePicked($, withChoice(setting, state.draft))}
               >
                 Save
               </Button>

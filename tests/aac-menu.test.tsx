@@ -6,7 +6,7 @@ import type { On } from 'claude-code'
 
 import type { AacGroup, AacSetting } from '../types'
 
-const tokenChoices = Array.from({ length: 101 }, (_, i) => ({ value: String(i * 10_000), label: `${i * 10}k tokens` }))
+const tokenChoices = Array.from({ length: 101 }, (_, i) => ({ value: `${i * 10_000}tokens`, label: `${i * 10}k tokens` }))
 
 const timeChoices = Array.from({ length: 48 }, (_, i) => {
   const time = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`
@@ -27,7 +27,7 @@ const SETTINGS: AacSetting[] = [
   },
   {
     group: 'general', groupLabel: 'General', name: 'context', aliases: ['min-context'], label: 'Minimum context', help: 'No compaction below this context size.',
-    kind: 'tokens', value: '250000', display: '250k tokens', isSlider: true, bigStep: 10, choices: tokenChoices,
+    kind: 'tokens', value: '250000tokens', display: '250k tokens', isSlider: true, bigStep: 10, choices: tokenChoices,
   },
   {
     group: 'work', groupLabel: 'Work hours', name: 'work-start', aliases: ['start'], label: 'Work start', help: 'Start of your working hours.',
@@ -57,7 +57,7 @@ const PANE = {
 const AAC = { command: 'aac', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 160 } } as const
 
 /** Stand in for the engine and for `scripts/aac.js`; returns the argument lists it was run with. */
-function engine(on: On): string[][] {
+function engine(on: On, setErrors: string[] = []): string[][] {
   const runs: string[][] = []
   on('command.register', () => ({ value: { command: 'aac' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -70,7 +70,7 @@ function engine(on: On): string[][] {
       args[0] === 'json'
         ? JSON.stringify({ groups: GROUPS, settings: SETTINGS })
         : args[0] === 'set'
-          ? JSON.stringify({ isSaved: true, errors: [] })
+          ? JSON.stringify({ isSaved: setErrors.length === 0, errors: setErrors })
           : 'Advanced Auto Compact disabled.'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -100,7 +100,7 @@ test('/aac context opens a slider that saves the picked value', async ($, on) =>
   await ui.press({ key: 'inc' })
   expect((await ui.find({ type: 'Text', text: /^270k tokens$/ }))?.text).toBe('270k tokens')
   await ui.press({ key: 'save' })
-  expect(runs).toContainEqual(['set', 'context', '270000'])
+  expect(runs).toContainEqual(['set', 'context', '270000tokens'])
   await ui.unmount()
 })
 
@@ -151,4 +151,38 @@ test('/aac work 8h-23h mon-fri goes straight to the back end', async ($, on) => 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ ...AAC, args: 'work 8h-23h mon-fri' })
   expect(runs).toEqual([['work', '8h-23h', 'mon-fri']])
+})
+
+test('the picker says so when its value could not be saved', async ($, on) => {
+  engine(on, ['context: disk full'])
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ ...AAC, args: 'context' })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'inc' })
+  await ui.press({ key: 'save' })
+  expect(toasts).toEqual(['Minimum context not saved: context: disk full'])
+  await ui.unmount()
+})
+
+test('the picker confirms a saved value', async ($, on) => {
+  engine(on)
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ ...AAC, args: 'context' })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'inc' })
+  await ui.press({ key: 'save' })
+  expect(toasts).toEqual(['Minimum context: 260k tokens'])
+  await ui.unmount()
 })

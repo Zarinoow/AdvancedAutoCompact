@@ -73,10 +73,10 @@ test('describeSettings offers the current value even off the grid', () => {
   fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 255_000, workHours: { days: [2, 4] } }));
   const described = settings.describeSettings(loadConfig(paths));
   const context = described.find((s) => s.name === 'context');
-  assert.equal(context.value, '255000');
+  assert.equal(context.value, '255000tokens');
   assert.equal(context.display, '255k tokens');
   assert.ok(context.isSlider);
-  assert.ok(context.choices.some((c) => c.value === '255000'));
+  assert.ok(context.choices.some((c) => c.value === '255000tokens'));
   assert.equal(context.bigStep, 10);
   const days = described.find((s) => s.name === 'work-days');
   assert.equal(days.display, 'Tue, Thu');
@@ -132,4 +132,39 @@ test('formatGroup sums a group up', () => {
   assert.equal(settings.formatGroup(group('work'), config), 'all day, Mon-Fri');
   assert.equal(settings.formatGroup(group('limits'), config), '5-hour 98%, weekly 99%');
   assert.equal(settings.formatGroup(group('resume'), config), 'off');
+});
+
+test('a config file that does not parse is never overwritten', () => {
+  const paths = makeTempPaths();
+  const broken = '{ "fiveHourThreshold": 90, }';
+  fs.writeFileSync(paths.configFile, broken);
+  assert.throws(() => settings.applyValues(paths, [{ setting: setting('weekly'), value: 95 }]), /Cannot parse/);
+  assert.throws(() => settings.resetValues(paths, null), /Cannot parse/);
+  assert.equal(fs.readFileSync(paths.configFile, 'utf8'), broken);
+});
+
+test('a tokens suffix is an exact count', () => {
+  assert.deepEqual(settings.parseTokens('500 tokens'), { value: 500 });
+  assert.deepEqual(settings.parseTokens('250000tokens'), { value: 250_000 });
+  assert.deepEqual(settings.parseTokens('500'), { value: 500_000 });
+});
+
+test('every menu choice reads back as the value it shows', () => {
+  const paths = makeTempPaths();
+  fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 500, workHours: { start: '8:00', end: '9:30', days: [2, 4] } }));
+  for (const described of settings.describeSettings(loadConfig(paths))) {
+    const s = setting(described.name);
+    for (const choice of described.choices || []) {
+      assert.equal(settings.formatValue(s, settings.parseValue(s, choice.value).value), choice.label, `${s.name} ${choice.value}`);
+    }
+    if (described.choices) assert.ok(described.choices.some((c) => c.value === described.value), `${s.name} current value is a choice`);
+  }
+});
+
+test('a one-digit hour is shown and offered zero-padded', () => {
+  const paths = makeTempPaths();
+  fs.writeFileSync(paths.configFile, JSON.stringify({ workHours: { start: '8:00' } }));
+  const start = settings.describeSettings(loadConfig(paths)).find((s) => s.name === 'work-start');
+  assert.equal(start.value, '08:00');
+  assert.equal(start.display, '08:00');
 });
