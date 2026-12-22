@@ -63,11 +63,12 @@ function show(config, paths) {
   return lines.join('\n');
 }
 
-function changed(setting, config) {
+function changed(setting, config, note) {
   const value = settings.getPath(config, setting.path);
   if (setting.name === 'enabled') return `Advanced Auto Compact ${value ? 'enabled' : 'disabled'}.`;
   const shown = settings.formatValue(setting, value);
-  const lines = [`${setting.label} set to ${shown}${setting.kind === 'tokens' && value !== 0 ? ` (${value.toLocaleString('en-US')})` : ''}.`];
+  const exact = setting.kind === 'tokens' ? ` (${value.toLocaleString('en-US')})` : '';
+  const lines = [`${setting.label} set to ${shown}${exact}${note ? `, ${note}` : ''}.`];
   if (setting.name === 'context' && value < IDLE_COMPACT_FLOOR) {
     lines.push(`Note: outside supported terminals, also set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${value} so idle compaction can run below 200k.`);
   }
@@ -175,7 +176,7 @@ function runAac(argv, paths) {
   }
   const parsed = settings.parseValue(setting, rest.join(' '));
   if (parsed.error) return { output: `${setting.label}: ${parsed.error}.`, isError: true };
-  return { output: changed(setting, settings.applyValues(paths, [{ setting, value: parsed.value }])) };
+  return { output: changed(setting, settings.applyValues(paths, [{ setting, value: parsed.value }]), parsed.note) };
 }
 
 if (require.main === module) {

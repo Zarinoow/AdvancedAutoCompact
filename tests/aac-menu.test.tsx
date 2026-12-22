@@ -6,7 +6,7 @@ import type { On } from 'claude-code'
 
 import type { AacGroup, AacSetting } from '../types'
 
-const tokenChoices = Array.from({ length: 101 }, (_, i) => ({ value: `${i * 10_000}tokens`, label: `${i * 10}k tokens` }))
+const tokenChoices = Array.from({ length: 101 }, (_, i) => ({ value: String(i * 10_000), label: `${i * 10}k tokens` }))
 
 const timeChoices = Array.from({ length: 48 }, (_, i) => {
   const time = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`
@@ -27,7 +27,7 @@ const SETTINGS: AacSetting[] = [
   },
   {
     group: 'general', groupLabel: 'General', name: 'context', aliases: ['min-context'], label: 'Minimum context', help: 'No compaction below this context size.',
-    kind: 'tokens', value: '250000tokens', display: '250k tokens', isSlider: true, bigStep: 10, choices: tokenChoices,
+    kind: 'tokens', value: '250000', display: '250k tokens', isSlider: true, bigStep: 10, choices: tokenChoices,
   },
   {
     group: 'work', groupLabel: 'Work hours', name: 'work-start', aliases: ['start'], label: 'Work start', help: 'Start of your working hours.',
@@ -100,7 +100,7 @@ test('/aac context opens a slider that saves the picked value', async ($, on) =>
   await ui.press({ key: 'inc' })
   expect((await ui.find({ type: 'Text', text: /^270k tokens$/ }))?.text).toBe('270k tokens')
   await ui.press({ key: 'save' })
-  expect(runs).toContainEqual(['set', 'context', '270000tokens'])
+  expect(runs).toContainEqual(['set', 'context', '270000'])
   await ui.unmount()
 })
 

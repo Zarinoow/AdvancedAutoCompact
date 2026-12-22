@@ -54,7 +54,7 @@ test('set (used by the menu) writes several values and reports errors as JSON', 
 test('json describes every setting for the menu', () => {
   const paths = makeTempPaths();
   const { settings } = JSON.parse(runAac(['json'], paths).output);
-  assert.ok(settings.find((s) => s.name === 'context' && s.value === '250000tokens'));
+  assert.ok(settings.find((s) => s.name === 'context' && s.value === '250000'));
 });
 
 test('/aac work sets the hours and days in one command', () => {
@@ -111,4 +111,10 @@ test('a broken config file stops /aac with an error instead of being replaced', 
   assert.throws(() => runAac(['context', '300'], paths), /Cannot parse .*nothing was changed/);
   assert.throws(() => runAac(['set', 'context', '300'], paths), /Cannot parse/);
   assert.equal(fs.readFileSync(paths.configFile, 'utf8'), '{ "weeklyThreshold": 90, }');
+});
+
+test('/aac context below 50k sets the 50k minimum and says so', () => {
+  const paths = makeTempPaths();
+  assert.match(runAac(['context', '5'], paths).output, /^Minimum context set to 50k tokens \(50,000\), raised to the 50k-token minimum\./);
+  assert.equal(loadConfig(paths).minContextTokens, 50_000);
 });

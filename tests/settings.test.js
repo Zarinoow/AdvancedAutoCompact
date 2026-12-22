@@ -73,10 +73,10 @@ test('describeSettings offers the current value even off the grid', () => {
   fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 255_000, workHours: { days: [2, 4] } }));
   const described = settings.describeSettings(loadConfig(paths));
   const context = described.find((s) => s.name === 'context');
-  assert.equal(context.value, '255000tokens');
+  assert.equal(context.value, '255000');
   assert.equal(context.display, '255k tokens');
   assert.ok(context.isSlider);
-  assert.ok(context.choices.some((c) => c.value === '255000tokens'));
+  assert.ok(context.choices.some((c) => c.value === '255000'));
   assert.equal(context.bigStep, 10);
   const days = described.find((s) => s.name === 'work-days');
   assert.equal(days.display, 'Tue, Thu');
@@ -151,7 +151,7 @@ test('a tokens suffix is an exact count', () => {
 
 test('every menu choice reads back as the value it shows', () => {
   const paths = makeTempPaths();
-  fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 500, workHours: { start: '8:00', end: '9:30', days: [2, 4] } }));
+  fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 55_000, workHours: { start: '8:00', end: '9:30', days: [2, 4] } }));
   for (const described of settings.describeSettings(loadConfig(paths))) {
     const s = setting(described.name);
     for (const choice of described.choices || []) {
@@ -167,4 +167,12 @@ test('a one-digit hour is shown and offered zero-padded', () => {
   const start = settings.describeSettings(loadConfig(paths)).find((s) => s.name === 'work-start');
   assert.equal(start.value, '08:00');
   assert.equal(start.display, '08:00');
+});
+
+test('a context below the 50k minimum is raised to it', () => {
+  assert.deepEqual(settings.parseValue(setting('context'), '10'), { value: 50_000, note: 'raised to the 50k-token minimum' });
+  assert.deepEqual(settings.parseValue(setting('context'), '500 tokens'), { value: 50_000, note: 'raised to the 50k-token minimum' });
+  assert.deepEqual(settings.parseValue(setting('context'), '50'), { value: 50_000 });
+  const context = settings.describeSettings(loadConfig(makeTempPaths())).find((s) => s.name === 'context');
+  assert.equal(context.choices[0].value, '50000');
 });

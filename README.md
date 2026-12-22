@@ -136,7 +136,7 @@ Everything lives in `~/.claude/advanced-auto-compact/config.json` (created by `s
 | `dryRun` | `dry-run` | `false` | Logs decisions without acting. Great for a first try. |
 | `fiveHourThreshold` | `5h`, `limits` | `98` | 5-hour window threshold (%). |
 | `weeklyThreshold` | `weekly`, `limits` | `99` | Weekly window threshold (%). |
-| `minContextTokens` | `context` | `250000` | No compaction below this context size. |
+| `minContextTokens` | `context` | `250000` | No compaction below this context size. At least `50000`: a lower value is raised to it. |
 | `cacheMarginMinutes` | `cache-margin` | `5` | Required margin between the reset and the cache expiry. |
 | `maxReadingAgeMinutes` | `reading-age` | `15` | Ignore limit readings older than this. |
 | `workHours` | `work`, `work-start`, `work-end`, `work-days` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Working hours in local time (`days`: 0 = Sunday). `end` before `start` means the range crosses midnight. |
@@ -309,7 +309,7 @@ Tout se trouve dans `~/.claude/advanced-auto-compact/config.json` (créé par `s
 | `dryRun` | `dry-run` | `false` | Journalise les décisions sans agir. Idéal pour un premier essai. |
 | `fiveHourThreshold` | `5h`, `limits` | `98` | Seuil (%) de la fenêtre de 5 h. |
 | `weeklyThreshold` | `weekly`, `limits` | `99` | Seuil (%) de la fenêtre hebdomadaire. |
-| `minContextTokens` | `context` | `250000` | Pas de compactage sous cette taille de contexte. |
+| `minContextTokens` | `context` | `250000` | Pas de compactage sous cette taille de contexte. Au moins `50000` : une valeur plus basse y est ramenée. |
 | `cacheMarginMinutes` | `cache-margin` | `5` | Marge exigée entre la réinitialisation et l'expiration du cache. |
 | `maxReadingAgeMinutes` | `reading-age` | `15` | Ignore les lectures des limites plus anciennes. |
 | `workHours` | `work`, `work-start`, `work-end`, `work-days` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Heures de travail en heure locale (`days` : 0 = dimanche). `end` avant `start` = plage à cheval sur minuit. |
