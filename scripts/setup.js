@@ -75,7 +75,7 @@ function install({ settingsFile, paths, pluginRoot }) {
   };
   writeJsonAtomic(settingsFile, settings);
   messages.push(`Status line recorder installed in ${settingsFile}.`);
-  messages.push(`Config: ${paths.configFile}`);
+  messages.push(`Config: ${paths.configFile} (change it with /aac)`);
   messages.push('Restart your Claude Code sessions so they pick up the new status line.');
   return { messages };
 }

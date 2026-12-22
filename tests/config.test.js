@@ -41,3 +41,9 @@ test('loadConfig falls back to defaults on invalid JSON', () => {
   fs.writeFileSync(paths.configFile, '{ not json');
   assert.deepEqual(loadConfig(paths), DEFAULT_CONFIG);
 });
+
+test('loadConfig raises a minimum context below 50k to 50k', () => {
+  const paths = makeTempPaths();
+  fs.writeFileSync(paths.configFile, JSON.stringify({ minContextTokens: 1000 }));
+  assert.equal(loadConfig(paths).minContextTokens, 50000);
+});
