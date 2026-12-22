@@ -83,3 +83,53 @@ test('describeSettings offers the current value even off the grid', () => {
   assert.ok(days.choices.some((c) => c.value === '2,4'));
   assert.equal(described.find((s) => s.name === 'resume-prompt').choices, null);
 });
+
+const group = (name) => settings.findGroup(name);
+const values = (parsed) => parsed.entries.map((e) => [e.setting.name, e.value]);
+
+test('every setting belongs to a known group', () => {
+  for (const s of settings.SETTINGS) assert.ok(group(s.group), s.name);
+});
+
+test('work hours are read in one go: a time range, days, or both', () => {
+  assert.deepEqual(values(settings.parseGroup(group('work'), ['8h-23h', 'mon-fri'])), [
+    ['work-start', '08:00'],
+    ['work-end', '23:00'],
+    ['work-days', [1, 2, 3, 4, 5]],
+  ]);
+  assert.deepEqual(values(settings.parseGroup(group('work'), ['22:00-2h'])), [['work-start', '22:00'], ['work-end', '02:00']]);
+  assert.deepEqual(values(settings.parseGroup(group('work'), ['thu-sat'])), [['work-days', [4, 5, 6]]]);
+  assert.deepEqual(values(settings.parseGroup(group('hours'), ['always'])), [
+    ['work-start', '00:00'],
+    ['work-end', '00:00'],
+    ['work-days', [0, 1, 2, 3, 4, 5, 6]],
+  ]);
+  assert.match(settings.parseGroup(group('work'), ['8-23']).error, /hours need h or :/);
+  assert.ok(settings.parseGroup(group('work'), ['8h-25h']).error);
+  assert.ok(settings.parseGroup(group('work'), []).error);
+});
+
+test('limits take the 5-hour then the weekly threshold', () => {
+  assert.deepEqual(values(settings.parseGroup(group('limits'), ['95', '98'])), [['5h', 95], ['weekly', 98]]);
+  assert.deepEqual(values(settings.parseGroup(group('limits'), ['90%'])), [['5h', 90]]);
+  assert.ok(settings.parseGroup(group('limits'), ['95', '101']).error);
+  assert.ok(settings.parseGroup(group('limits'), ['1', '2', '3']).error);
+});
+
+test('resume takes on or off and a delay in minutes, in any order', () => {
+  assert.deepEqual(values(settings.parseGroup(group('resume'), ['on', '5'])), [['auto-resume', true], ['resume-delay', 5]]);
+  assert.deepEqual(values(settings.parseGroup(group('resume'), ['off'])), [['auto-resume', false]]);
+  assert.deepEqual(values(settings.parseGroup(group('resume'), ['10min'])), [['resume-delay', 10]]);
+  assert.ok(settings.parseGroup(group('resume'), ['later']).error);
+});
+
+test('groups without a parser point to their settings', () => {
+  assert.match(settings.parseGroup(group('advanced'), ['x']).error, /\/aac cache-margin/);
+});
+
+test('formatGroup sums a group up', () => {
+  const config = { ...DEFAULT_CONFIG, workHours: { start: '00:00', end: '00:00', days: [1, 2, 3, 4, 5] }, autoResume: false };
+  assert.equal(settings.formatGroup(group('work'), config), 'all day, Mon-Fri');
+  assert.equal(settings.formatGroup(group('limits'), config), '5-hour 98%, weekly 99%');
+  assert.equal(settings.formatGroup(group('resume'), config), 'off');
+});

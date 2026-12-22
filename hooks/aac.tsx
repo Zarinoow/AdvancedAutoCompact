@@ -6,17 +6,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AacMenu, AacSetting } from '../types'
+import type { AacGroup, AacMenu, AacSetting } from '../types'
 
 const PANE = 'aac'
 const TITLE = 'Advanced Auto Compact'
-const CLI_WORDS = ['on', 'off', 'help', 'show', 'status', 'list', 'reset', 'json', 'set']
+const CLI_WORDS = ['on', 'off', 'help', 'show', 'list', 'settings', 'status', 'log', 'logs', 'setup', 'uninstall', 'reset', 'json', 'set']
 const KEYS = ['up', 'down', 'left', 'right', 'return', 'space', 'pageup', 'pagedown', 'home', 'end', 'h', 'j', 'k', 'l']
 const LABEL_WIDTH = 24
 
 // Change the tag when AacMenu changes: it declines what an earlier version
 // stored, which outlives a reload.
-const menu = atom({ plugin: 'advanced-auto-compact', key: 'menu' } as const, null, { shape: 'menu-1' })
+const menu = atom({ plugin: 'advanced-auto-compact', key: 'menu' } as const, null, { shape: 'menu-2' })
 
 /* ---------- the back end ---------- */
 
@@ -31,11 +31,13 @@ async function cli($: EngineInterface, args: readonly string[]): Promise<Run> {
   }
 }
 
-async function loadSettings($: EngineInterface): Promise<AacSetting[] | string> {
+type Described = { groups: AacGroup[]; settings: AacSetting[] }
+
+async function describe($: EngineInterface): Promise<Described | string> {
   const run = await cli($, ['json'])
   if (!run.ok) return run.out
   try {
-    return (JSON.parse(run.out) as { settings: AacSetting[] }).settings
+    return JSON.parse(run.out) as Described
   } catch {
     return 'Unexpected answer from scripts/aac.js.'
   }
@@ -107,7 +109,18 @@ function bar(index: number, count: number, width: number): [string, string, stri
 
 /* ---------- opening ---------- */
 
-async function openMenu($: EngineInterface, settings: AacSetting[], single: AacSetting | null): Promise<string> {
+/** How many section headers the whole menu draws above `settings`: one per group, when it shows several. */
+function headerCount(settings: readonly AacSetting[]): number {
+  const groups = new Set(settings.map((s) => s.group))
+  return groups.size > 1 ? groups.size : 0
+}
+
+async function openMenu(
+  $: EngineInterface,
+  settings: AacSetting[],
+  single: AacSetting | null,
+  title: string,
+): Promise<string> {
   const cursor = single ? settings.findIndex((s) => s.name === single.name) : 0
   await update($, menu, () => ({
     mode: single ? 'single' : 'all',
@@ -118,15 +131,15 @@ async function openMenu($: EngineInterface, settings: AacSetting[], single: AacS
   }))
   const opened = await $.ui.open({
     id: PANE,
-    title: single ? `${TITLE}: ${single.label}` : TITLE,
+    title,
     focus: true,
     closeOnEscape: true,
-    rows: single ? 9 : settings.length + 6,
+    rows: single ? 9 : settings.length + headerCount(settings) + 4,
   })
   if (!opened.isPlaced) return ''
   return single
     ? `${single.label}: pick a value in the pane (Enter saves, Esc cancels).`
-    : 'Settings menu opened (changes are saved as you go, Esc closes).'
+    : `${title === TITLE ? 'Settings' : title.slice(TITLE.length + 2)} menu opened (changes are saved as you go, Esc closes).`
 }
 
 /* ---------- drawing ---------- */
@@ -161,14 +174,20 @@ export const register: Register = (on) => {
     const word = args[0]?.toLowerCase()
 
     if (args.length <= 1 && !(word && CLI_WORDS.includes(word))) {
-      const settings = await loadSettings($)
-      if (typeof settings === 'string') return { text: settings, isTextDisplayOnly: true }
-      const single = word ? settings.find((s) => s.name === word || s.aliases.includes(word)) : null
-      if (!word || (single && single.choices)) {
-        const text = await openMenu($, settings, single ?? null)
-        if (text) return { text, isTextDisplayOnly: true }
-        // No room for the pane: fall back to the text answer.
-      }
+      const described = await describe($)
+      if (typeof described === 'string') return { text: described, isTextDisplayOnly: true }
+      const { groups, settings } = described
+      const matches = (x: { name: string; aliases: string[] }) => x.name === word || x.aliases.includes(word ?? '')
+      const group = word ? groups.find(matches) : undefined
+      const single = word ? settings.find(matches) : undefined
+      let text = ''
+      if (!word) text = await openMenu($, settings, null, TITLE)
+      else if (group) {
+        const members = settings.filter((s) => s.group === group.name)
+        text = await openMenu($, members, null, `${TITLE}: ${group.label}`)
+      } else if (single?.choices) text = await openMenu($, settings, single, `${TITLE}: ${single.label}`)
+      if (text) return { text, isTextDisplayOnly: true }
+      // A text setting, an unknown word, or no room for the pane: the text answer.
     }
 
     const run = await cli($, args)
@@ -300,43 +319,52 @@ export const register: Register = (on) => {
 
     const valueWidth = Math.max(8, Math.min(30, columns - LABEL_WIDTH - 20))
     const selected = state.settings[state.cursor]
+    const hasHeaders = headerCount(state.settings) > 0
     return (
       <Box flexDirection="column">
         {state.settings.map((setting, index) => {
           const isSelected = index === state.cursor
           const label = setting.label.padEnd(LABEL_WIDTH).slice(0, LABEL_WIDTH)
+          const header = hasHeaders && setting.group !== state.settings[index - 1]?.group ? setting.groupLabel : null
           return (
-            <Box key={setting.name} flexDirection="row" gap={1}>
-              <Box width={LABEL_WIDTH + 2} flexShrink={0}>
-                <Text color={isSelected ? 'claude' : undefined} weight={isSelected ? 'bold' : undefined}>
-                  {isSelected ? '❯ ' : '  '}
-                  {label}
+            <Box key={setting.name} flexDirection="column">
+              {header ? (
+                <Text dimColor weight="bold">
+                  {header}
                 </Text>
-              </Box>
-              {setting.isSlider ? (
-                <Text>
-                  {sliderRow(el, setting, indexOf(setting), valueWidth)}
-                  <Text> {setting.display}</Text>
-                </Text>
-              ) : setting.kind === 'bool' ? (
-                <Text color={setting.value === 'on' ? 'success' : undefined} dimColor={setting.value !== 'on'}>
-                  {setting.value === 'on' ? '● on' : '○ off'}
-                </Text>
-              ) : setting.choices ? (
-                <Text>
-                  <Text dimColor>◀ </Text>
-                  {setting.display}
-                  <Text dimColor> ▶</Text>
-                </Text>
-              ) : (
-                <Text dimColor wrap="end">{setting.display}</Text>
-              )}
-              {!isTerminal && setting.choices ? (
-                <Box flexDirection="row" gap={1}>
-                  <Button key={`${setting.name}-dec`} plain onPress={change(index, 'left')}>◀</Button>
-                  <Button key={`${setting.name}-inc`} plain onPress={change(index, 'right')}>▶</Button>
-                </Box>
               ) : null}
+              <Box flexDirection="row" gap={1}>
+                <Box width={LABEL_WIDTH + 2} flexShrink={0}>
+                  <Text color={isSelected ? 'claude' : undefined} weight={isSelected ? 'bold' : undefined}>
+                    {isSelected ? '❯ ' : '  '}
+                    {label}
+                  </Text>
+                </Box>
+                {setting.isSlider ? (
+                  <Text>
+                    {sliderRow(el, setting, indexOf(setting), valueWidth)}
+                    <Text> {setting.display}</Text>
+                  </Text>
+                ) : setting.kind === 'bool' ? (
+                  <Text color={setting.value === 'on' ? 'success' : undefined} dimColor={setting.value !== 'on'}>
+                    {setting.value === 'on' ? '● on' : '○ off'}
+                  </Text>
+                ) : setting.choices ? (
+                  <Text>
+                    <Text dimColor>◀ </Text>
+                    {setting.display}
+                    <Text dimColor> ▶</Text>
+                  </Text>
+                ) : (
+                  <Text dimColor wrap="end">{setting.display}</Text>
+                )}
+                {!isTerminal && setting.choices ? (
+                  <Box flexDirection="row" gap={1}>
+                    <Button key={`${setting.name}-dec`} plain onPress={change(index, 'left')}>◀</Button>
+                    <Button key={`${setting.name}-inc`} plain onPress={change(index, 'right')}>▶</Button>
+                  </Box>
+                ) : null}
+              </Box>
             </Box>
           )
         })}

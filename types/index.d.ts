@@ -5,6 +5,9 @@ export type AacChoice = { value: string; label: string }
 export type AacSetting = {
   name: string
   aliases: string[]
+  /** The group it belongs to, and that group's label (section headers). */
+  group: string
+  groupLabel: string
   label: string
   help: string
   kind: 'bool' | 'tokens' | 'int' | 'time' | 'days' | 'enum' | 'text'
@@ -17,6 +20,9 @@ export type AacSetting = {
   /** Every value offered, in order; null for free text. */
   choices: AacChoice[] | null
 }
+
+/** A group of settings `/aac <group>` shows and changes together. */
+export type AacGroup = { name: string; aliases: string[]; label: string; settings: string[] }
 
 /**
  * The open `/aac` pane: every setting (`all`), changed as you go, or one

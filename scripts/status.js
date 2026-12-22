@@ -21,8 +21,9 @@ function formatWindow(label, window) {
   return window ? `${label}: ${window.usedPercentage}% (resets ${formatTime(window.resetsAt)})` : `${label}: -`;
 }
 
-function main() {
-  const paths = getPaths(process.env);
+/** Build the status report for the data root in `env`. */
+function buildStatus(env = process.env) {
+  const paths = getPaths(env);
   const config = loadConfig(paths);
   const now = Math.floor(Date.now() / 1000);
   const limits = store.readLimits(paths);
@@ -30,10 +31,10 @@ function main() {
   const lines = [];
 
   lines.push(`Advanced Auto Compact ${config.enabled ? 'enabled' : 'disabled'}${config.dryRun ? ' (dry run)' : ''}`);
-  lines.push(`Status line recorder: ${fs.existsSync(paths.shimFile) ? 'installed' : 'NOT installed (run /advanced-auto-compact:setup)'}`);
+  lines.push(`Status line recorder: ${fs.existsSync(paths.shimFile) ? 'installed' : 'NOT installed (run /aac setup)'}`);
   lines.push(`Thresholds: 5h ${config.fiveHourThreshold}%, weekly ${config.weeklyThreshold}%, min context ${config.minContextTokens} tokens`);
   lines.push(`Work hours: ${config.workHours.start}-${config.workHours.end} on days ${config.workHours.days.join(',')}`);
-  const terminal = detectTerminal(process.env, config, process.platform, findClaudeProcess());
+  const terminal = detectTerminal(env, config, process.platform, findClaudeProcess());
   lines.push(`Terminal: ${terminal.kind === 'none' ? 'none (compaction falls back to idle compaction, no auto-resume)' : terminal.kind}`);
   if (limits) {
     lines.push(`Usage (observed ${formatTime(limits.observedAt)}): ${formatWindow('5h', limits.fiveHour)}; ${formatWindow('weekly', limits.sevenDay)}`);
@@ -52,7 +53,9 @@ function main() {
   } catch {
     lines.push('Log: empty');
   }
-  console.log(lines.join('\n'));
+  return lines.join('\n');
 }
 
-main();
+if (require.main === module) console.log(buildStatus());
+
+module.exports = { buildStatus };
