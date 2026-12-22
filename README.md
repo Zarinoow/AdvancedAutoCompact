@@ -110,25 +110,38 @@ The terminal is detected automatically. Inside tmux, tmux is used whatever termi
 
 ### Configuration
 
-Everything lives in `~/.claude/advanced-auto-compact/config.json` (created by `setup`). Every key is optional.
+The easiest way is the `/aac` command:
 
-| Key | Default | What it does |
-|---|---|---|
-| `enabled` | `true` | Turns the plugin on or off. |
-| `dryRun` | `false` | Logs decisions without acting. Great for a first try. |
-| `fiveHourThreshold` | `98` | 5-hour window threshold (%). |
-| `weeklyThreshold` | `99` | Weekly window threshold (%). |
-| `minContextTokens` | `250000` | No compaction below this context size. |
-| `cacheMarginMinutes` | `5` | Required margin between the reset and the cache expiry. |
-| `maxReadingAgeMinutes` | `15` | Ignore limit readings older than this. |
-| `workHours` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Working hours in local time (`days`: 0 = Sunday). `end` before `start` means the range crosses midnight. |
-| `injector` | `"auto"` | Terminal to type into: `auto`, `tmux`, `wezterm`, `kitty`, `konsole`, `iterm2`, `apple-terminal`, `windows-console` or `none`. |
-| `injectDelaySeconds` | `3` | Delay before typing `/compact`. |
-| `autoResume` | `true` | Resume automatically after the reset. |
-| `resumeDelayMinutes` | `2` | Delay after the reset before resuming. |
-| `resumePrompt` | `"The usage limit has reset. Continue the task you were working on."` | Text typed to resume. |
-| `summaryInstructions` | `true` | Add summary instructions to the plugin's compactions. |
-| `guardOtherSessions` | `true` | While one session waits for its compaction, stop other sessions at the threshold too. |
+```
+/aac                  open the settings menu (↑↓ select, ←→ change, Esc close)
+/aac on | off         turn the plugin on or off
+/aac context          pick the minimum context on a slider (Enter saves, Esc cancels)
+/aac context 300      set it to 300k tokens (300000 and 300k work too)
+/aac <setting> <value>   change any setting, e.g. /aac 5h 95, /aac work-days mon-fri
+/aac help             list every setting
+```
+
+Changes apply right away, in every session. Without a terminal keyboard (desktop app, IDE panels), the menu has buttons instead.
+
+Everything lives in `~/.claude/advanced-auto-compact/config.json` (created by `setup`), which you can also edit by hand. Every key is optional.
+
+| Key | `/aac` | Default | What it does |
+|---|---|---|---|
+| `enabled` | `on` / `off` | `true` | Turns the plugin on or off. |
+| `dryRun` | `dry-run` | `false` | Logs decisions without acting. Great for a first try. |
+| `fiveHourThreshold` | `5h` | `98` | 5-hour window threshold (%). |
+| `weeklyThreshold` | `weekly` | `99` | Weekly window threshold (%). |
+| `minContextTokens` | `context` | `250000` | No compaction below this context size. |
+| `cacheMarginMinutes` | `cache-margin` | `5` | Required margin between the reset and the cache expiry. |
+| `maxReadingAgeMinutes` | `reading-age` | `15` | Ignore limit readings older than this. |
+| `workHours` | `work-start`, `work-end`, `work-days` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Working hours in local time (`days`: 0 = Sunday). `end` before `start` means the range crosses midnight. |
+| `injector` | `terminal` | `"auto"` | Terminal to type into: `auto`, `tmux`, `wezterm`, `kitty`, `konsole`, `iterm2`, `apple-terminal`, `windows-console` or `none`. |
+| `injectDelaySeconds` | `inject-delay` | `3` | Delay before typing `/compact`. |
+| `autoResume` | `auto-resume` | `true` | Resume automatically after the reset. |
+| `resumeDelayMinutes` | `resume-delay` | `2` | Delay after the reset before resuming. |
+| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Text typed to resume. |
+| `summaryInstructions` | `summary` | `true` | Add summary instructions to the plugin's compactions. |
+| `guardOtherSessions` | `guard-others` | `true` | While one session waits for its compaction, stop other sessions at the threshold too. |
 
 Set `AAC_HOME` to move the data folder. Every decision is logged to `~/.claude/advanced-auto-compact/aac.log`.
 
@@ -154,7 +167,8 @@ The first command restores your original status line. `setup` also keeps a backu
 ```bash
 git clone https://github.com/Zarinoow/AdvancedAutoCompact.git
 cd AdvancedAutoCompact
-npm test
+npm test                    # Node tests
+claude plugin test .        # /aac menu tests, run by Claude Code
 claude --plugin-dir .
 ```
 
@@ -264,25 +278,38 @@ Le terminal est détecté automatiquement. Dans tmux, c'est tmux qui est utilis�
 
 ### Configuration
 
-Tout se trouve dans `~/.claude/advanced-auto-compact/config.json` (créé par `setup`). Toutes les clés sont optionnelles.
+Le plus simple est la commande `/aac` :
 
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `enabled` | `true` | Active ou désactive le plugin. |
-| `dryRun` | `false` | Journalise les décisions sans agir. Idéal pour un premier essai. |
-| `fiveHourThreshold` | `98` | Seuil (%) de la fenêtre de 5 h. |
-| `weeklyThreshold` | `99` | Seuil (%) de la fenêtre hebdomadaire. |
-| `minContextTokens` | `250000` | Pas de compactage sous cette taille de contexte. |
-| `cacheMarginMinutes` | `5` | Marge exigée entre la réinitialisation et l'expiration du cache. |
-| `maxReadingAgeMinutes` | `15` | Ignore les lectures des limites plus anciennes. |
-| `workHours` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Heures de travail en heure locale (`days` : 0 = dimanche). `end` avant `start` = plage à cheval sur minuit. |
-| `injector` | `"auto"` | Terminal dans lequel taper : `auto`, `tmux`, `wezterm`, `kitty`, `konsole`, `iterm2`, `apple-terminal`, `windows-console` ou `none`. |
-| `injectDelaySeconds` | `3` | Délai avant de taper `/compact`. |
-| `autoResume` | `true` | Reprise automatique après la réinitialisation. |
-| `resumeDelayMinutes` | `2` | Délai après la réinitialisation avant la reprise. |
-| `resumePrompt` | `"The usage limit has reset. Continue the task you were working on."` | Texte tapé pour reprendre. |
-| `summaryInstructions` | `true` | Ajoute les consignes de résumé aux compactages du plugin. |
-| `guardOtherSessions` | `true` | Pendant qu'une session attend son compactage, arrête aussi les autres sessions au seuil. |
+```
+/aac                  ouvre le menu des réglages (↑↓ choisir, ←→ modifier, Échap fermer)
+/aac on | off         active ou désactive le plugin
+/aac context          choisit le contexte minimal sur une barre (Entrée valide, Échap annule)
+/aac context 300      le règle à 300k tokens (300000 et 300k marchent aussi)
+/aac <réglage> <valeur>   change n'importe quel réglage, ex. /aac 5h 95, /aac work-days lun-ven
+/aac help             liste tous les réglages
+```
+
+Les changements s'appliquent tout de suite, dans toutes les sessions. Sans clavier de terminal (application de bureau, panneaux des IDE), le menu propose des boutons.
+
+Tout se trouve dans `~/.claude/advanced-auto-compact/config.json` (créé par `setup`), modifiable aussi à la main. Toutes les clés sont optionnelles.
+
+| Clé | `/aac` | Défaut | Rôle |
+|---|---|---|---|
+| `enabled` | `on` / `off` | `true` | Active ou désactive le plugin. |
+| `dryRun` | `dry-run` | `false` | Journalise les décisions sans agir. Idéal pour un premier essai. |
+| `fiveHourThreshold` | `5h` | `98` | Seuil (%) de la fenêtre de 5 h. |
+| `weeklyThreshold` | `weekly` | `99` | Seuil (%) de la fenêtre hebdomadaire. |
+| `minContextTokens` | `context` | `250000` | Pas de compactage sous cette taille de contexte. |
+| `cacheMarginMinutes` | `cache-margin` | `5` | Marge exigée entre la réinitialisation et l'expiration du cache. |
+| `maxReadingAgeMinutes` | `reading-age` | `15` | Ignore les lectures des limites plus anciennes. |
+| `workHours` | `work-start`, `work-end`, `work-days` | `{"start": "08:00", "end": "23:00", "days": [0,1,2,3,4,5,6]}` | Heures de travail en heure locale (`days` : 0 = dimanche). `end` avant `start` = plage à cheval sur minuit. |
+| `injector` | `terminal` | `"auto"` | Terminal dans lequel taper : `auto`, `tmux`, `wezterm`, `kitty`, `konsole`, `iterm2`, `apple-terminal`, `windows-console` ou `none`. |
+| `injectDelaySeconds` | `inject-delay` | `3` | Délai avant de taper `/compact`. |
+| `autoResume` | `auto-resume` | `true` | Reprise automatique après la réinitialisation. |
+| `resumeDelayMinutes` | `resume-delay` | `2` | Délai après la réinitialisation avant la reprise. |
+| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Texte tapé pour reprendre. |
+| `summaryInstructions` | `summary` | `true` | Ajoute les consignes de résumé aux compactages du plugin. |
+| `guardOtherSessions` | `guard-others` | `true` | Pendant qu'une session attend son compactage, arrête aussi les autres sessions au seuil. |
 
 La variable `AAC_HOME` permet de déplacer le dossier de données. Chaque décision est journalisée dans `~/.claude/advanced-auto-compact/aac.log`.
 
@@ -308,7 +335,8 @@ La première commande restaure votre status line d'origine. `setup` garde aussi 
 ```bash
 git clone https://github.com/Zarinoow/AdvancedAutoCompact.git
 cd AdvancedAutoCompact
-npm test
+npm test                    # Node tests
+claude plugin test .        # /aac menu tests, run by Claude Code
 claude --plugin-dir .
 ```
 

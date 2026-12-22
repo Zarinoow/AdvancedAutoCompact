@@ -13,5 +13,6 @@
     "rate-limit"
   ],
   "homepage": "https://github.com/Zarinoow/AdvancedAutoCompact",
-  "repository": "https://github.com/Zarinoow/AdvancedAutoCompact"
+  "repository": "https://github.com/Zarinoow/AdvancedAutoCompact",
+  "types": "./types/index.d.ts"
 }

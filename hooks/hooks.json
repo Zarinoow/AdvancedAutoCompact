@@ -1,5 +1,6 @@
 {
   "description": "Advanced Auto Compact: freeze and compact the session before the usage limit is reached.",
+  "modules": ["./aac.tsx"],
   "hooks": {
     "SessionStart": [
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.js\" SessionStart", "timeout": 10 } ] }
