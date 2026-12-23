@@ -25,8 +25,10 @@ export type AacMenu = {
   message: string
 }
 
+export type AacWatching = { id: string; since: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'advanced-auto-compact': { menu: Shaped<AacMenu | null> }
+    'advanced-auto-compact': { menu: Shaped<AacMenu | null>; watching: Shaped<AacWatching | null> }
   }
 }

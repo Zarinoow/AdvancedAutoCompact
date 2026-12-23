@@ -192,3 +192,57 @@ can keep the same `resetsAt`.
 ## Revision: more terminals
 
 Typing (`/compact` and the resume prompt) goes through one detached Node process, `scripts/typer.js`, for every terminal, so it needs no POSIX shell. `lib/terminals.js` detects the terminal from its environment (tmux, WezTerm, kitty, Konsole, iTerm2, Terminal.app, Windows console, in that order) and builds the commands: `tmux send-keys`, `wezterm cli send-text`, `kitty @ send-text`, Konsole's D-Bus `sendText` (needs `EnableSecuritySensitiveDBusAPI=true`), AppleScript for the two macOS terminals, and `WriteConsoleInput` from PowerShell on Windows. `lib/claude-process.js` finds the CLI process by walking up from the hook; before typing, the typer checks that this process still owns its terminal's foreground process group (on Windows: that it is still alive). Konsole was verified live; WezTerm, the macOS terminals and Windows are untested.
+
+## Revision: plugin API (2026-12-23)
+
+IDE terminals (JetBrains among them) cannot be typed into, so they had no `/compact` and no
+auto-resume. A hooks module can call `$.session.compact()` and `$.prompt.submit()` instead.
+
+Approaches:
+
+- **Picked:** the hooks keep every decision and write due times (`compactDueAt`,
+  `resumeDueAt`) to the session file; `hooks/driver.ts` polls it and runs them.
+- Moving the decisions into the module: one runtime less, but a rewrite of tested code, and
+  nothing left for versions of Claude Code without the API.
+- One long timer per job in the module: lost on a reload.
+
+How it works:
+
+- The module writes a heartbeat every 20 s. The hooks give it the job when the heartbeat is
+  under 60 s old, else they start the typer. A job belongs to one of them, never to both.
+  When neither can act, the due time is written anyway: the module may only be late (wake-up,
+  session start), and an IDE terminal has no other way to resume.
+- Clearing a due time cancels the job, so the existing rules (prompt, compaction, early
+  reset) needed no second mechanism.
+- `scripts/driver.js take` checks a due job against the current settings. A
+  compaction stays due until it is settled. A resume is leased for two minutes under the session
+  lock: it runs once, and comes back if a timeout or a reload cuts its sending short.
+- Taking a resume lifts the freeze: a command that runs as a fork may not raise
+  `UserPromptSubmit`, which does it otherwise.
+- A compaction does not wait for an idle session: `busy` also covers a background agent alone,
+  which does not prevent it, and the cache would expire meanwhile. A refusal is tried again
+  after 15 s, then less and less often, up to every 2 minutes. Any other error may
+  have spent a request over the whole context: the third one ends the job, even beside an agent.
+  A permission prompt uses up no attempt.
+  Esc during the compaction ends the job too.
+- A resume does not wait for a background agent either, only for a notification's turn or an
+  open dialog. During a turn the user started it is dropped, since the user is back. When it
+  cannot be sent, it is tried again after 30 s and 60 s, unless the user came back.
+- A job missed while the session was closed is dropped when the session is reopened. The
+  opening time is kept in `$.state`, which outlives a plugin reload but not the process.
+  `$.session.usage().startedAt` does not fit: it is the first launch of a resumed session.
+  After a suspend the session is still open: the resume runs on wake-up, if within work hours.
+- `$.prompt.submit()` refuses a text starting with `/`: it goes through `$.command.run()`,
+  which knows the aliases that `$.command.list()` leaves out. An unknown command is replaced
+  by the default resume prompt, and logged. It does not
+  attach `@file` mentions either, so such a prompt is typed when a terminal allows it.
+- A session that never drew anywhere (`claude -p`) gets no heartbeat. One whose remote client
+  has left goes on.
+- `injector` gains `plugin`; choosing a terminal or `none` turns the API off. A job already
+  given to the module is finished after a terminal is chosen, but dropped by `none`.
+- The scripts run from the plugin folder: `node` cannot start in a deleted worktree.
+
+Verified live on Claude Code 2.1.354, without a detectable terminal: freeze, compaction with
+the summary instructions, resume after the reset (text and slash command), a draft in the
+prompt box kept, compaction while a background agent runs and after a lost heartbeat, and a
+compaction kept through a permission prompt and a plugin reload. The desktop app, IDE chat panels and a real suspend are untested.

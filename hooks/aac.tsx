@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AacGroup, AacMenu, AacSetting } from '../types'
+import { startDriver } from './driver'
 
 const PANE = 'aac'
 const TITLE = 'Advanced Auto Compact'
@@ -16,7 +17,7 @@ type Run = { ok: boolean; out: string }
 
 async function cli($: EngineInterface, args: readonly string[]): Promise<Run> {
   try {
-    const run = await $.process.run(['node', `${$.plugin.root}/scripts/aac.js`, ...args], { timeoutMs: 15_000 })
+    const run = await $.process.run(['node', `${$.plugin.root}/scripts/aac.js`, ...args], { cwd: $.plugin.root, timeoutMs: 15_000 })
     return { ok: run.exitCode === 0, out: (run.exitCode === 0 ? run.stdout : run.stderr || run.stdout).trim() }
   } catch (error) {
     return { ok: false, out: `Could not run Node.js: ${String(error)}` }
@@ -160,6 +161,7 @@ export const register: Register = (on) => {
       argumentHint: '[on|off|context [tokens]|<setting> [value]|help]',
       immediate: true,
     })
+    startDriver($)
     return next(e)
   })
 
