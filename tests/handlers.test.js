@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const store = require('../lib/store');
 const { DEFAULT_CONFIG } = require('../lib/config');
+const { driverFiles } = require('../lib/driver');
 const { skipReason } = require('../lib/typer');
 const { handleEvent, SUMMARY_INSTRUCTIONS } = require('../lib/handlers');
 const { makeTempPaths } = require('./helpers');
@@ -131,6 +132,59 @@ test('without a supported terminal: idle compaction fallback and no resume', () 
   assert.deepEqual(resumes(), []);
   assert.match(logText(), /idle-compaction-fallback/);
   assert.match(logText(), /auto-resume-unavailable/);
+});
+
+function beat(paths, at = NOW) {
+  fs.writeFileSync(driverFiles(paths, 's1').heartbeatFile, String(at));
+}
+
+test('a driven session leaves both jobs to the plugin module and types nothing', () => {
+  const { ctx, paths, fire, injections, resumes } = setup();
+  ctx.locate = () => assert.fail('no need to look for the terminal');
+  beat(paths);
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }).continue, false);
+  const session = store.readSession(paths, 's1');
+  assert.equal(session.compactDueAt, NOW + 3);
+  assert.equal(session.resumeDueAt, NOW + 7200 + 120);
+  assert.deepEqual([...injections(), ...resumes()], []);
+});
+
+test('without a recent heartbeat the terminal takes over', () => {
+  const { paths, fire, injections, resumes } = setup();
+  beat(paths, NOW - 300);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(injections().length, 1);
+  assert.equal(resumes().length, 1);
+  assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+  assert.equal(store.readSession(paths, 's1').resumeDueAt, null);
+});
+
+test('a chosen terminal, or none, is respected even when the plugin could do it', () => {
+  for (const [injector, typed] of [['tmux', 1], ['none', 0]]) {
+    const { paths, fire, injections } = setup({ config: { injector }, terminal: typed ? TMUX : { kind: 'none' } });
+    beat(paths);
+    fire('PostToolUse', { tool_name: 'Bash' });
+    assert.equal(injections().length, typed);
+    assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+  }
+});
+
+test('a prompt during the pause drops the plugin compaction but keeps its resume', () => {
+  const { paths, fire } = setup();
+  beat(paths);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('UserPromptSubmit', { prompt: 'one more thing' });
+  assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+  assert.equal(store.readSession(paths, 's1').resumeDueAt, NOW + 7200 + 120);
+});
+
+test('a prompt after the reset drops the plugin resume', () => {
+  const { ctx, paths, fire } = setup();
+  beat(paths);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  ctx.now = NOW + 7201;
+  fire('UserPromptSubmit', { prompt: 'I am back' });
+  assert.equal(store.readSession(paths, 's1').resumeDueAt, null);
 });
 
 test('no resume when the Claude process cannot be found', () => {

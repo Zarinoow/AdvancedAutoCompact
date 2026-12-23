@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
 const { decide } = require('../lib/decide');
+const { isDriven } = require('../lib/driver');
 const { findClaudeProcess } = require('../lib/claude-process');
 const { detectTerminal } = require('../lib/terminals');
 const store = require('../lib/store');
@@ -34,7 +35,7 @@ function buildStatus(env = process.env) {
   lines.push(`Thresholds: 5h ${config.fiveHourThreshold}%, weekly ${config.weeklyThreshold}%, min context ${config.minContextTokens} tokens`);
   lines.push(`Work hours: ${config.workHours.start}-${config.workHours.end} on days ${config.workHours.days.join(',')}`);
   const terminal = detectTerminal(env, config, process.platform, findClaudeProcess());
-  lines.push(`Terminal: ${terminal.kind === 'none' ? 'none (compaction falls back to idle compaction, no auto-resume)' : terminal.kind}`);
+  lines.push(`Terminal: ${terminal.kind === 'none' ? 'none (without the plugin API: idle compaction, no auto-resume)' : terminal.kind}`);
   if (limits) {
     lines.push(`Usage (observed ${formatTime(limits.observedAt)}): ${formatWindow('5h', limits.fiveHour)}; ${formatWindow('weekly', limits.sevenDay)}`);
   } else {
@@ -43,7 +44,8 @@ function buildStatus(env = process.env) {
 
   for (const session of sessions) {
     const decision = decide({ config, limits, session, otherSessions: sessions, now });
-    lines.push(`Session ${session.sessionId}: ${session.phase || 'running'}, context ${session.contextTokens || 0} tokens, cache until ${formatTime(session.cacheExpiresAt)} -> ${decision.action} (${decision.reason})`);
+    const api = isDriven(paths, session.sessionId, now) ? ' (plugin API active)' : '';
+    lines.push(`Session ${session.sessionId}${api}: ${session.phase || 'running'}, context ${session.contextTokens || 0} tokens, cache until ${formatTime(session.cacheExpiresAt)} -> ${decision.action} (${decision.reason})`);
   }
 
   try {

@@ -57,9 +57,11 @@ test('pruneSessions removes sessions not seen for the retention period', () => {
   store.updateSession(paths, 'old', { observedAt: 100 });
   store.updateSession(paths, 'recent', { observedAt: 900 });
   store.updateSession(paths, 'frozen-recently', { observedAt: 100, frozenAt: 950 });
+  for (const id of ['old', 'recent']) fs.writeFileSync(store.sessionFile(paths, id, 'alive'), '');
   store.pruneSessions(paths, 1000, 500);
   const ids = store.listSessions(paths).map((s) => s.sessionId).sort();
   assert.deepEqual(ids, ['frozen-recently', 'recent']);
+  assert.deepEqual(fs.readdirSync(paths.sessionsDir).sort(), ['frozen-recently.json', 'recent.alive', 'recent.json']);
 });
 
 test('concurrent updates of one session lose nothing', async () => {

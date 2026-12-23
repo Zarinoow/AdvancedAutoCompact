@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AacGroup, AacMenu, AacSetting } from '../types'
+import { startDriver } from './driver'
 
 const PANE = 'aac'
 const TITLE = 'Advanced Auto Compact'
@@ -160,6 +161,7 @@ export const register: Register = (on) => {
       argumentHint: '[on|off|context [tokens]|<setting> [value]|help]',
       immediate: true,
     })
+    startDriver($)
     return next(e)
   })
 

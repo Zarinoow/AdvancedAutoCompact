@@ -52,6 +52,7 @@ test('a forced kind is used only when available; none disables typing', () => {
   assert.deepEqual(detectTerminal(env, { injector: 'wezterm' }, 'linux', claude), { kind: 'wezterm', target: '7' });
   assert.deepEqual(detectTerminal(env, { injector: 'konsole' }, 'linux', claude), { kind: 'none' });
   assert.deepEqual(detectTerminal(env, { injector: 'none' }, 'linux', claude), { kind: 'none' });
+  assert.deepEqual(detectTerminal(env, { injector: 'plugin' }, 'linux', claude), { kind: 'none' });
 });
 
 test('type commands for each terminal end with Enter', () => {

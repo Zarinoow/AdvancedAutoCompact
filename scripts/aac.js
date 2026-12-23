@@ -60,7 +60,7 @@ function changed(setting, config, note) {
   const exact = setting.kind === 'tokens' ? ` (${value.toLocaleString('en-US')})` : '';
   const lines = [`${setting.label} set to ${shown}${exact}${note ? `, ${note}` : ''}.`];
   if (setting.name === 'context' && value < IDLE_COMPACT_FLOOR) {
-    lines.push(`Note: outside supported terminals, also set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${value} so idle compaction can run below 200k.`);
+    lines.push(`Note: without the plugin API or a supported terminal, also set CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=${value} so idle compaction can run below 200k.`);
   }
   return lines.join('\n');
 }
