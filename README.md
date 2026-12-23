@@ -164,6 +164,17 @@ Set `AAC_HOME` to move the data folder. Every decision is logged to `~/.claude/a
 - The request already in flight when the freeze happens still completes.
 - With the plugin API, what you had started typing in the prompt box is kept. Text typed into a terminal is added to it.
 
+### Update
+
+In a terminal:
+
+```bash
+claude plugin marketplace update advanced-auto-compact
+claude plugin update advanced-auto-compact@advanced-auto-compact
+```
+
+Then restart your Claude Code sessions. `/reload-plugins` alone is not enough: it can load a newer version into the current session, but the old one comes back at the next start. `claude plugin list` shows the installed version.
+
 ### Uninstall
 
 ```
@@ -342,6 +353,17 @@ La variable `AAC_HOME` permet de déplacer le dossier de données. Chaque décis
 - **Pourquoi 98 % et pas 99 % ?** Le pourcentage n'est mis à jour qu'après chaque réponse du modèle, et le compactage consomme lui aussi un peu. 98 % laisse une marge sûre.
 - La requête déjà en cours au moment du gel se termine.
 - Avec l'API de plugins, ce que vous aviez commencé à saisir dans la zone de prompt est conservé. Le texte tapé dans un terminal s'y ajoute.
+
+### Mise à jour
+
+Dans un terminal :
+
+```bash
+claude plugin marketplace update advanced-auto-compact
+claude plugin update advanced-auto-compact@advanced-auto-compact
+```
+
+Redémarrez ensuite vos sessions Claude Code. `/reload-plugins` seul ne suffit pas : il peut charger une version plus récente dans la session en cours, mais l'ancienne revient au démarrage suivant. `claude plugin list` affiche la version installée.
 
 ### Désinstallation
 
