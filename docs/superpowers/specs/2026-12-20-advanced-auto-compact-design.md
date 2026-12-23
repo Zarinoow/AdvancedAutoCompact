@@ -110,8 +110,8 @@ same usage window from triggering another one.
   `continue: false`, type `/compact` from the main agent, schedule the resume. On `wait` →
   schedule the resume only.
 - `Stop` (main turn ended): same evaluation, covers turns without tools.
-- `UserPromptSubmit`: a human prompt unfreezes the session until the window resets and is
-  recorded (`lastUserPromptAt`) so a pending auto-resume is skipped. Prompts Claude Code sends
+- `UserPromptSubmit`: a human prompt unfreezes the session for one turn (`freeTurn`), and
+  `Stop` evaluates again. Once no window is close to its limit, it cancels the resume. Prompts Claude Code sends
   by itself (they start with a tag, e.g. `<task-notification>`) are blocked while frozen.
   The typed `/compact` is ignored.
 - `PreCompact`: if the session is frozen by the plugin and `summaryInstructions` is on, print
@@ -122,8 +122,8 @@ same usage window from triggering another one.
 
 A detached `scripts/resume-waiter.js` waits (wall-clock checks every 30 s, safe across
 suspend) until `resumeAt + resumeDelayMinutes`, then types `resumePrompt` through kitty or
-tmux, only if Claude Code is still the foreground process of that terminal and the user has
-not sent a prompt since. Without kitty or tmux there is no auto-resume.
+tmux, only if Claude Code is still the foreground process of that terminal and the session
+still expects this resume (see the free turn revision below). Without kitty or tmux there is no auto-resume.
 
 ### Revision (after live tests)
 
@@ -133,6 +133,30 @@ untrusted and ignores it (even with a CLAUDE.md line), and that this extra turn 
 after the decision. It was replaced by the terminal waiter above, and the freeze became
 immediate. Live tests also showed the `Stop` hook does not fire after `continue: false`, and
 that a finishing background agent arrives as a `UserPromptSubmit`, hence the rules above.
+
+### Revision (free turn and early resets, 2026-12-23)
+
+A prompt in a frozen session used to disable the plugin until `resetsAt` and cancel the
+resume. With the weekly window this lasted days, and it outlived a limit reset early, which
+can keep the same `resetsAt`.
+
+- A prompt now grants one turn. The resume stays scheduled, so it also covers a turn cut by
+  the limit itself, which never reaches `Stop`.
+- `freeTurn` and `compactedFor` are dropped as soon as no window is above its threshold.
+  `resetsAt` alone never keeps the plugin off.
+- The resume is cancelled by a human prompt, or by the end of a turn the user started, once
+  its window has reset. A turn started by a notification does not cancel it.
+- The typer types only if the session still holds the `scheduledAt` of its job, and never
+  types a resume into a running turn (`turn`, ended by `Stop`, `StopFailure`, `Interrupt` or
+  a freeze).
+- An interrupted free turn goes on with the next human prompt; a notification ends it. The
+  resume prompt typed by the plugin never gets one.
+- A status line repeating its session's last reading does not replace a newer reading from
+  another session: it would look like an early reset.
+- Session updates take a lock, since parallel hooks and the status line rewrite one file.
+- A `hold` session no longer holds the others: it has no compaction to protect.
+- Accepted: the resume is typed even if the last turn before the reset finished the work.
+- Rejected: a manual `/aac rearm` command, easy to forget at the moment it matters.
 
 ### Config defaults
 

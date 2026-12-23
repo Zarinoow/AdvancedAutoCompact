@@ -89,9 +89,11 @@ Other terminals need nothing. That's it. Check what the plugin sees at any time 
 
 3. **Freezes** the session: tool calls are denied for the main agent and every subagent, and background notifications are held back.
 4. **Compacts**: in a [supported terminal](#supported-terminals) it types `/compact` a few seconds after the stop. Elsewhere, Claude Code's idle compaction (on by default) compacts the frozen session after about an hour, before the cache expires.
-5. **Resumes** (supported terminals): at reset time + 2 minutes, if it falls within your working hours, it types a resume prompt. It first checks that Claude Code is still running in that terminal and that you haven't already come back.
+5. **Resumes** (supported terminals): at reset time + 2 minutes, if it falls within your working hours, it types a resume prompt. It first checks that Claude Code is still running in that terminal and that you haven't come back since the reset.
 
-Typing a message yourself in a frozen session always wins: the session continues and won't freeze again until the limit resets.
+Typing a message yourself in a frozen session always wins: you get one full turn, for example to use the last few percent. If the limit is still close when that turn ends, the session is compacted then, unless it already was for this limit. A scheduled resume is kept.
+
+If your limit is reset early, AAC notices the drop in usage and is ready again right away.
 
 ### Supported terminals
 
@@ -262,9 +264,11 @@ Les autres terminaux n'ont besoin de rien. C'est tout. Pour voir à tout moment 
 
 3. **Gel** de la session : les appels d'outils sont refusés pour l'agent principal et tous les sous-agents, et les notifications en arrière-plan sont retenues.
 4. **Compactage** : dans un [terminal pris en charge](#terminaux-pris-en-charge), il tape `/compact` quelques secondes après l'arrêt. Ailleurs, la compaction d'inactivité de Claude Code (active par défaut) compacte la session gelée après environ une heure, avant l'expiration du cache.
-5. **Reprise** (terminaux pris en charge) : à l'heure de réinitialisation + 2 minutes, si elle tombe dans vos heures de travail, il tape un prompt de reprise. Il vérifie d'abord que Claude Code tourne toujours dans ce terminal et que vous n'êtes pas déjà revenu.
+5. **Reprise** (terminaux pris en charge) : à l'heure de réinitialisation + 2 minutes, si elle tombe dans vos heures de travail, il tape un prompt de reprise. Il vérifie d'abord que Claude Code tourne toujours dans ce terminal et que vous n'êtes pas revenu depuis la réinitialisation.
 
-Taper vous-même un message dans une session gelée a toujours le dernier mot : la session continue et ne sera plus gelée avant la réinitialisation de la limite.
+Taper vous-même un message dans une session gelée a toujours le dernier mot : vous disposez d'un tour complet, par exemple pour utiliser les derniers pour cent. Si la limite est toujours proche à la fin de ce tour, la session est compactée à ce moment-là, sauf si elle l'a déjà été pour cette limite. Une reprise programmée est conservée.
+
+Si votre limite est réinitialisée en avance, AAC détecte la baisse d'usage et redevient actif aussitôt.
 
 ### Terminaux pris en charge
 
