@@ -6,7 +6,7 @@
     {
       "name": "advanced-auto-compact",
       "description": "Compacts the session while the prompt cache is warm, right before the usage limit is reached.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "source": "./"
     }
   ]
