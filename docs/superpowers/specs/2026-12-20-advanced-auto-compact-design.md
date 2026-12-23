@@ -210,17 +210,29 @@ How it works:
 
 - The module writes a heartbeat every 20 s. The hooks give it the job when the heartbeat is
   under 60 s old, else they start the typer. A job belongs to one of them, never to both.
+  When neither can act, the due time is written anyway: the module may only be late (wake-up,
+  session start), and an IDE terminal has no other way to resume.
 - Clearing a due time cancels the job, so the existing rules (prompt, compaction, early
   reset) needed no second mechanism.
-- `scripts/driver.js take` removes a due job under the session lock, so that it runs once.
-- Jobs wait while the session is busy. The exception is a resume during a turn the user
-  started: it is dropped, since the user is back.
-- A job missed while the session was closed is dropped when the session is reopened. After a
-  suspend the session is still open: the resume runs on wake-up, if within work hours.
-- A failed compaction is tried three times, 5 s apart, while the session stays frozen.
+- `scripts/driver.js take` checks a due job against the current settings. It removes a resume
+  under the session lock, so that it runs once. A compaction stays due until it is settled.
+- A compaction does not wait for an idle session: `busy` also covers a background agent alone,
+  which does not prevent it, and the cache would expire meanwhile. A refusal is tried again
+  after 15 s, then less and less often, up to every 2 minutes. Only three failures in an idle
+  session end the job. A permission prompt uses up no attempt.
+- A resume waits for an idle session, except during a turn the user started: it is dropped,
+  since the user is back.
+- A job missed while the session was closed is dropped when the session is reopened. The
+  opening time is kept in `$.state`, which outlives a plugin reload but not the process.
+  `$.session.usage().startedAt` does not fit: it is the first launch of a resumed session.
+  After a suspend the session is still open: the resume runs on wake-up, if within work hours.
+- `$.prompt.submit()` refuses a text starting with `/`: a known command goes through
+  `$.command.run()`, an unknown one is replaced by the default resume prompt. It does not
+  attach `@file` mentions either, so such a prompt is typed when a terminal allows it.
 - A session that draws nowhere (`claude -p`) gets no heartbeat.
 - `injector` gains `plugin`; choosing a terminal or `none` turns the API off.
 
 Verified live on Claude Code 2.1.354, without a detectable terminal: freeze, compaction with
-the summary instructions, resume after the reset, and a draft in the prompt box kept. The
-desktop app, IDE chat panels and a real suspend are untested.
+the summary instructions, resume after the reset (text and slash command), a draft in the
+prompt box kept, compaction while a background agent runs and after a lost heartbeat, and a
+compaction kept through a permission prompt and a plugin reload. The desktop app, IDE chat panels and a real suspend are untested.

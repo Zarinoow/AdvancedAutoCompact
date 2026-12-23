@@ -150,7 +150,7 @@ Everything lives in `~/.claude/advanced-auto-compact/config.json` (created by `s
 | `injectDelaySeconds` | `inject-delay` | `3` | Delay before compacting. |
 | `autoResume` | `auto-resume`, `resume` | `true` | Resume automatically after the reset. |
 | `resumeDelayMinutes` | `resume-delay`, `resume` | `2` | Delay after the reset before resuming. |
-| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Text sent to resume. |
+| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Text sent to resume. It can be a slash command. |
 | `summaryInstructions` | `summary` | `true` | Add summary instructions to the plugin's compactions. |
 | `guardOtherSessions` | `guard-others` | `true` | While one session waits for its compaction, stop other sessions at the threshold too. |
 
@@ -163,6 +163,7 @@ Set `AAC_HOME` to move the data folder. Every decision is logged to `~/.claude/a
 - **Why 98% and not 99%?** The percentage only updates after each model response, and compacting uses a little budget too. 98% leaves a safe margin.
 - The request already in flight when the freeze happens still completes.
 - With the plugin API, what you had started typing in the prompt box is kept. Text typed into a terminal is added to it.
+- Claude Code only attaches `@file` mentions to typed prompts. A resume prompt with one is therefore typed in a supported terminal; elsewhere it is sent as plain text.
 
 ### Update
 
@@ -340,7 +341,7 @@ Tout se trouve dans `~/.claude/advanced-auto-compact/config.json` (créé par `s
 | `injectDelaySeconds` | `inject-delay` | `3` | Délai avant le compactage. |
 | `autoResume` | `auto-resume`, `resume` | `true` | Reprise automatique après la réinitialisation. |
 | `resumeDelayMinutes` | `resume-delay`, `resume` | `2` | Délai après la réinitialisation avant la reprise. |
-| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Texte envoyé pour reprendre. |
+| `resumePrompt` | `resume-prompt` | `"The usage limit has reset. Continue the task you were working on."` | Texte envoyé pour reprendre. Ce peut être une commande slash. |
 | `summaryInstructions` | `summary` | `true` | Ajoute les consignes de résumé aux compactages du plugin. |
 | `guardOtherSessions` | `guard-others` | `true` | Pendant qu'une session attend son compactage, arrête aussi les autres sessions au seuil. |
 
@@ -353,6 +354,7 @@ La variable `AAC_HOME` permet de déplacer le dossier de données. Chaque décis
 - **Pourquoi 98 % et pas 99 % ?** Le pourcentage n'est mis à jour qu'après chaque réponse du modèle, et le compactage consomme lui aussi un peu. 98 % laisse une marge sûre.
 - La requête déjà en cours au moment du gel se termine.
 - Avec l'API de plugins, ce que vous aviez commencé à saisir dans la zone de prompt est conservé. Le texte tapé dans un terminal s'y ajoute.
+- Claude Code ne joint les mentions `@fichier` qu'aux prompts tapés. Un prompt de reprise qui en contient est donc tapé dans un terminal pris en charge ; ailleurs, il est envoyé comme simple texte.
 
 ### Mise à jour
 
