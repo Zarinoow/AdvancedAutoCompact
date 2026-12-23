@@ -3,18 +3,17 @@
 
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
-const { DUE_KEYS, driverFiles, failResume, takeJob } = require('../lib/driver');
-const store = require('../lib/store');
+const { DUE_KEYS, driverFiles, failResume, settleJob, takeJob } = require('../lib/driver');
 
 function main([command, sessionId, ...rest]) {
   const paths = getPaths(process.env);
   if (!sessionId) throw new Error('missing session id');
   if (command === 'files') return driverFiles(paths, sessionId);
-  if (command === 'settle') store.updateSession(paths, sessionId, { compactDueAt: null });
-  if (command === 'log' || command === 'settle') return store.appendLog(paths, { sessionId, ...JSON.parse(rest[0]) });
+  const [label] = rest;
   const ctx = { paths, config: loadConfig(paths), now: Math.floor(Date.now() / 1000) };
-  if (command === 'retry') return failResume(ctx, sessionId, rest[0]);
-  if (command === 'take' && DUE_KEYS[rest[0]]) return takeJob(ctx, sessionId, rest[0], Number(rest[1]) || 0);
+  if (command === 'retry') return failResume(ctx, sessionId, rest[0], Number(rest[1]));
+  if (command === 'settle' && DUE_KEYS[label]) return settleJob(ctx, sessionId, label, JSON.parse(rest[1]), Number(rest[2]));
+  if (command === 'take' && DUE_KEYS[label]) return takeJob(ctx, sessionId, label, Number(rest[1]) || 0);
   throw new Error(`unknown command "${command}"`);
 }
 

@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const store = require('../lib/store');
 const { DEFAULT_CONFIG } = require('../lib/config');
-const { driverFiles, failResume, isDriven, takeJob } = require('../lib/driver');
+const { driverFiles, failResume, isDriven, settleJob, takeJob } = require('../lib/driver');
 const { makeTempPaths } = require('./helpers');
 
 const NOW = 1_000_000;
@@ -35,12 +35,30 @@ test('a session is driven while its heartbeat is recent', () => {
   assert.equal(isDriven(paths, 's1', NOW), false);
 });
 
-test('a compaction stays due until it is settled, a resume is taken once', () => {
-  const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW, resumeDueAt: NOW });
+test('a compaction stays due until it is settled', () => {
+  const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW });
   assert.deepEqual(take('compact'), { isTaken: true });
   assert.equal(session().compactDueAt, NOW);
-  assert.deepEqual(take('resume'), { isTaken: true, text: DEFAULT_CONFIG.resumePrompt, fallback: DEFAULT_CONFIG.resumePrompt });
+});
+
+test('a taken resume lifts the freeze, and comes back if nobody says it was sent', () => {
+  const { take, session } = setup({ phase: 'frozen', freezeAction: 'hold', compactDueAt: NOW, resumeDueAt: NOW });
+  assert.deepEqual(take('resume'), { isTaken: true, text: DEFAULT_CONFIG.resumePrompt, fallback: DEFAULT_CONFIG.resumePrompt, lease: NOW + 120 });
+  assert.equal(session().phase, 'running');
+  assert.equal(session().freezeAction, null);
+  assert.equal(session().compactDueAt, null);
   assert.deepEqual(take('resume'), { isTaken: false });
+  assert.equal(take('resume', { now: NOW + 120 }).isTaken, true);
+});
+
+test('a sent resume is settled, but not the one scheduled meanwhile', () => {
+  const { paths, session } = setup({ resumeDueAt: NOW + 120 });
+  const settle = () => settleJob({ paths }, 's1', 'resume', { action: 'resumed-by-plugin' }, NOW + 120);
+  settle();
+  assert.equal(session().resumeDueAt, null);
+  store.updateSession(paths, 's1', { resumeDueAt: NOW + 7200 });
+  settle();
+  assert.equal(session().resumeDueAt, NOW + 7200);
 });
 
 test('a job that is not due yet stays scheduled', () => {
@@ -90,14 +108,12 @@ test('a job given to the module is finished after a terminal is chosen', () => {
 });
 
 test('a failed resume is tried again twice, then logged as lost', () => {
-  const { paths, session } = setup({ resumeScheduledFor: NOW - 100, resumeDueAt: null });
-  const fail = () => failResume({ paths, now: NOW }, 's1', 'host limit');
+  const { paths, session } = setup({ resumeDueAt: NOW + 120 });
+  const fail = () => failResume({ paths, now: NOW }, 's1', 'host limit', session().resumeDueAt);
   fail();
   assert.equal(session().resumeDueAt, NOW + 30);
-  store.updateSession(paths, 's1', { resumeDueAt: null });
   fail();
   assert.equal(session().resumeDueAt, NOW + 60);
-  store.updateSession(paths, 's1', { resumeDueAt: null });
   fail();
   assert.equal(session().resumeDueAt, null);
   const log = fs.readFileSync(paths.logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -109,8 +125,8 @@ test('a failed resume is tried again twice, then logged as lost', () => {
 });
 
 test('a failed resume is not tried again once the user is back', () => {
-  const { paths, session } = setup({ resumeScheduledFor: null, resumeDueAt: null });
-  failResume({ paths, now: NOW }, 's1', 'interrupted');
+  const { paths, session } = setup({ resumeDueAt: null });
+  failResume({ paths, now: NOW }, 's1', 'interrupted', NOW + 120);
   assert.equal(session().resumeDueAt, null);
 });
 
@@ -130,12 +146,12 @@ test('driver.js answers the module in JSON', () => {
   const now = Math.floor(Date.now() / 1000);
   store.updateSession(paths, 's1', { phase: 'frozen', compactDueAt: now - 1 });
   assert.deepEqual(run('take', 's1', 'compact', String(now - 10)), { isTaken: true });
-  assert.equal(run('log', 's1', JSON.stringify({ action: 'resumed-by-plugin' })), null);
+  assert.equal(run('settle', 's1', 'resume', JSON.stringify({ action: 'resumed-by-plugin' }), String(now)), null);
   assert.equal(store.readSession(paths, 's1').compactDueAt, now - 1);
-  assert.equal(run('settle', 's1', JSON.stringify({ action: 'compacted-by-plugin', after: 10 })), null);
+  assert.equal(run('settle', 's1', 'compact', JSON.stringify({ action: 'compacted-by-plugin', after: 10 })), null);
   assert.equal(store.readSession(paths, 's1').compactDueAt, null);
-  store.updateSession(paths, 's1', { resumeScheduledFor: now });
-  assert.equal(run('retry', 's1', 'host limit'), null);
+  store.updateSession(paths, 's1', { resumeDueAt: now + 120 });
+  assert.equal(run('retry', 's1', 'host limit', String(now + 120)), null);
   assert.ok(store.readSession(paths, 's1').resumeDueAt >= now + 30);
   assert.match(fs.readFileSync(paths.logFile, 'utf8'), /"sessionId":"s1","action":"compacted-by-plugin","after":10/);
 });

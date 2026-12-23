@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, SessionState } from 'claude-code'
 
-import { isCancellation, isUnknownCommand } from '../hooks/driver'
+import { afterError, isCancellation, isRefusal, isUnknownCommand } from '../hooks/driver'
 
 const START = 1_000_000_000
 const START_S = START / 1000
@@ -51,9 +51,9 @@ function engine(on: On, overrides: Partial<World> = {}) {
     if (command === 'take') {
       const isDue = Number.isFinite(world.session[`${label}DueAt`])
       if (label === 'resume') world.session = { ...world.session, resumeDueAt: null }
-      answer = label === 'resume' ? { isTaken: isDue, text: world.resumeText, fallback: 'Go on.' } : { isTaken: isDue }
+      answer = label === 'resume' ? { isTaken: isDue, text: world.resumeText, fallback: 'Go on.', lease: 9 } : { isTaken: isDue }
     }
-    if (command === 'settle') world.session = { ...world.session, compactDueAt: null }
+    if (command === 'settle' && label === 'compact') world.session = { ...world.session, compactDueAt: null }
     const stdout = answer ? JSON.stringify(answer) : ''
     return { value: { exitCode: command === 'settle' && world.isLogBroken ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -71,7 +71,7 @@ function engine(on: On, overrides: Partial<World> = {}) {
     calls.commands.push(`${e.command} ${e.args}`)
     return { text: '' }
   })
-  const logged = () => calls.driver.filter(([command]) => command === 'log' || command === 'settle').map(([, , json]) => JSON.parse(json ?? '{}'))
+  const logged = () => calls.driver.filter(([command]) => command === 'settle').map(([, , , json]) => JSON.parse(json ?? '{}'))
   return { world, calls, clock, logged }
 }
 
@@ -115,23 +115,38 @@ test('a background agent does not hold a compaction back', async ($, on) => {
   expect(calls.compactions).toBe(1)
 })
 
-test('a compaction refused by a long turn stays due, and is tried less and less often', async ($, on) => {
-  const { world, calls, clock, logged } = engine(on, {
+test('a compaction refused by a running turn is tried less and less often, never given up', () => {
+  let attempts = { dueAt: 1, count: 0, failures: 0, nextAt: 0 }
+  const waits: number[] = []
+  for (let i = 0; i < 6; i += 1) {
+    attempts = afterError(attempts, new Error('a turn is running (1); the conversation compacts between turns'), 1_000)
+    waits.push((attempts.nextAt - 1_000) / 1_000)
+  }
+  expect(waits).toEqual([15, 30, 60, 120, 120, 120])
+  expect(attempts.failures).toBe(0)
+})
+
+test('a compaction that really fails is given up even beside a background agent', async ($, on) => {
+  const { calls, clock, logged } = engine(on, {
     status: BUSY,
     session: FROZEN,
     compact: () => {
-      if (world.status.status === 'busy') throw new Error('a turn is running')
-      return { messages: SUMMARY, tokensBefore: 2, tokensAfter: 1 }
+      throw new Error('no budget')
     },
   })
   await $.session.start(TERMINAL)
   await clock.advance(1_200_000)
-  expect(calls.compactions).toBeGreaterThan(5)
-  expect(calls.compactions).toBeLessThan(15)
-  expect(logged()).toEqual([])
-  world.status = IDLE
-  await clock.advance(125_000)
-  expect(logged()).toEqual([{ action: 'compacted-by-plugin', before: 2, after: 1 }])
+  expect(calls.compactions).toBe(3)
+  expect(logged()[0]).toMatchObject({ action: 'plugin-compact-failed' })
+})
+
+test('a session goes on once its only remote client has left', async ($, on) => {
+  const { world, calls, clock } = engine(on, { surfaces: ['desktop'], session: { resumeDueAt: START_S + 30 } })
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await clock.advance(10_000)
+  world.surfaces = []
+  await clock.advance(30_000)
+  expect(calls.prompts).toEqual(['Continue.'])
 })
 
 test('a permission prompt uses up no attempt', async ($, on) => {
@@ -164,6 +179,7 @@ test('the errors of Claude Code 2.1.354 are told apart', () => {
   const unknown = new Error('$.command.run: no command named /nope-x in this session')
   expect([cancelled, refused, unknown].map(isCancellation)).toEqual([true, false, false])
   expect([cancelled, refused, unknown].map(isUnknownCommand)).toEqual([false, false, true])
+  expect([cancelled, refused, unknown].map(isRefusal)).toEqual([false, true, false])
 })
 
 test('an unwritable log does not repeat a compaction', async ($, on) => {
@@ -236,6 +252,7 @@ test('a resume that could not be sent is handed back to be tried again', async (
   const retry = calls.driver.find(([command]) => command === 'retry')
   expect(retry?.[1]).toBe('s1')
   expect(retry?.[2]).toMatch(/host limit/)
+  expect(retry?.[3]).toBe('9')
   expect(logged()).toEqual([])
 })
 

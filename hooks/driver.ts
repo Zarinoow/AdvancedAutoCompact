@@ -9,18 +9,22 @@ const MAX_FAILURES = 3
 
 type Session = { turn?: string | null; compactDueAt?: number | null; resumeDueAt?: number | null }
 type Watched = { id: string; since: number; beatAt: number; sessionFile: string; heartbeatFile: string }
-type Job = { isTaken: boolean; text?: string; fallback?: string }
+type Job = { isTaken: boolean; text?: string; fallback?: string; lease?: number }
+type Attempts = { dueAt: number; count: number; failures: number; nextAt: number }
 
 // Outlives a plugin reload, but not the process: a reopened session starts over.
 const watching = atom({ plugin: 'advanced-auto-compact', key: 'watching' } as const, null, { shape: 'watching-1' })
 
 let watched: Watched | null = null
-let attempts = { dueAt: 0, count: 0, failures: 0, nextAt: 0 }
+let attempts: Attempts = { dueAt: 0, count: 0, failures: 0, nextAt: 0 }
 let isTicking = false
+let isResuming = false
+let isDrawn = false
 let lastError = ''
 
 // The API gives these errors no code, only a text.
 export const isCancellation = (error: unknown): boolean => /compaction cancell?ed/i.test(String(error))
+export const isRefusal = (error: unknown): boolean => /a turn is running/i.test(String(error))
 export const isUnknownCommand = (error: unknown): boolean => /no command named/i.test(String(error))
 
 async function backEnd($: EngineInterface, ...args: string[]): Promise<unknown> {
@@ -79,20 +83,27 @@ async function tryCompact($: EngineInterface): Promise<Record<string, unknown>> 
   }
 }
 
-async function compact($: EngineInterface, current: Watched, dueAt: number, now: number, isBusy: boolean): Promise<void> {
+// A refusal costs nothing; a failure may have spent a request over the whole context.
+export function afterError(previous: Attempts, error: unknown, now: number): Attempts {
+  return {
+    ...previous,
+    count: previous.count + 1,
+    failures: previous.failures + (isRefusal(error) ? 0 : 1),
+    nextAt: now + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** previous.count),
+  }
+}
+
+async function compact($: EngineInterface, current: Watched, dueAt: number, now: number): Promise<void> {
   if (attempts.dueAt !== dueAt) attempts = { dueAt, count: 0, failures: 0, nextAt: 0 }
   if (now < attempts.nextAt || !(await take($, current, 'compact')).isTaken) return
 
   const outcome = await tryCompact($)
   if (outcome.error !== undefined) {
-    // While busy, a refusal most likely means that a turn is still running.
-    if (!isBusy) attempts.failures += 1
-    attempts.nextAt = now + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** attempts.count)
-    attempts.count += 1
+    attempts = afterError(attempts, outcome.error, now)
     if (attempts.failures < MAX_FAILURES) return
   }
   attempts.nextAt = Infinity
-  await backEnd($, 'settle', current.id, JSON.stringify(outcome))
+  await backEnd($, 'settle', current.id, 'compact', JSON.stringify(outcome))
 }
 
 async function send($: EngineInterface, { text = '', fallback = '' }: Job): Promise<{ unknownCommand?: string }> {
@@ -116,14 +127,16 @@ async function resume($: EngineInterface, id: string, job: Job): Promise<void> {
   try {
     sent = await send($, job)
   } catch (error) {
-    await backEnd($, 'retry', id, String(error))
+    await backEnd($, 'retry', id, String(error), String(job.lease))
     return
   }
-  await backEnd($, 'log', id, JSON.stringify({ action: 'resumed-by-plugin', ...sent }))
+  await backEnd($, 'settle', id, 'resume', JSON.stringify({ action: 'resumed-by-plugin', ...sent }), String(job.lease))
 }
 
 async function tick($: EngineInterface): Promise<void> {
-  if ((await $.session.surfaces()).length === 0) return
+  // Empty under `claude -p`, but also once the only remote client has left.
+  isDrawn ||= (await $.session.surfaces()).length > 0 || (await read($, watching)) !== null
+  if (!isDrawn) return
   const now = await $.clock.now()
   const current = await watch($, now)
   const { turn, compactDueAt, resumeDueAt } = await readSession($, current.sessionFile)
@@ -135,14 +148,20 @@ async function tick($: EngineInterface): Promise<void> {
   const isAsking = state?.status === 'waiting' && state.waitingFor !== 'dialog open'
 
   // `busy` may be a background agent alone, which prevents neither job.
-  if (isDue(compactDueAt) && !isAsking) await compact($, current, compactDueAt, now, !isIdle)
+  if (isDue(compactDueAt) && !isAsking) await compact($, current, compactDueAt, now)
 
   // A turn started by the user cancels the resume: no need to wait for its end.
   const isAgentAlone = state?.status === 'busy' && !turn
-  if (isDue(resumeDueAt) && (isIdle || isAgentAlone || turn === 'user')) {
+  if (!isResuming && isDue(resumeDueAt) && (isIdle || isAgentAlone || turn === 'user')) {
     const job = await take($, current, 'resume')
+    if (!job.isTaken) return
+    isResuming = true
     // Not awaited: a command can last a whole turn, and the heartbeat must go on.
-    if (job.isTaken) void resume($, current.id, job).catch((error) => report($, error))
+    void resume($, current.id, job)
+      .catch((error) => report($, error))
+      .finally(() => {
+        isResuming = false
+      })
   }
 }
 
