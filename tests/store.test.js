@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const store = require('../lib/store');
 const { makeTempPaths } = require('./helpers');
 
@@ -59,4 +60,25 @@ test('pruneSessions removes sessions not seen for the retention period', () => {
   store.pruneSessions(paths, 1000, 500);
   const ids = store.listSessions(paths).map((s) => s.sessionId).sort();
   assert.deepEqual(ids, ['frozen-recently', 'recent']);
+});
+
+test('concurrent updates of one session lose nothing', async () => {
+  const paths = makeTempPaths();
+  const script = `const store = require(${JSON.stringify(require.resolve('../lib/store'))});
+    for (let i = 0; i < 40; i++) store.updateSession(JSON.parse(process.argv[1]), 's', { [process.argv[2] + i]: i });`;
+  await Promise.all(['a', 'b', 'c', 'd'].map((name) => new Promise((resolve) => {
+    spawn(process.execPath, ['-e', script, JSON.stringify(paths), name]).on('exit', resolve);
+  })));
+  assert.equal(Object.keys(store.readSession(paths, 's')).length, 161);
+  assert.deepEqual(fs.readdirSync(paths.sessionsDir), ['s.json']);
+});
+
+test('a lock left by a killed process does not block updates', () => {
+  const paths = makeTempPaths();
+  store.updateSession(paths, 's', { a: 1 });
+  const lock = path.join(paths.sessionsDir, 's.json.lock');
+  fs.mkdirSync(lock);
+  fs.utimesSync(lock, 1, 1);
+  assert.equal(store.updateSession(paths, 's', { b: 2 }).b, 2);
+  assert.equal(fs.existsSync(lock), false);
 });

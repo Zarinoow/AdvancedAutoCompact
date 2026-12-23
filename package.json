@@ -1,6 +1,6 @@
 {
   "name": "advanced-auto-compact",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Claude Code plugin that compacts a session while the prompt cache is warm, right before the 5-hour or weekly usage limit is reached.",
   "private": true,
   "license": "MIT",

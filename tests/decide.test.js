@@ -150,3 +150,11 @@ test('does nothing without a session reading', () => {
   input.session = null;
   assert.equal(decide(input).action, 'none');
 });
+
+test('a held session does not hold the others', () => {
+  const result = decide(scenario({
+    session: { contextTokens: 1000 },
+    otherSessions: [{ sessionId: 'other', phase: 'frozen', freezeAction: 'hold', frozenAt: NOW - 60 }],
+  }));
+  assert.equal(result.action, 'none');
+});

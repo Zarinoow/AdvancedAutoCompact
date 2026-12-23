@@ -2,8 +2,8 @@
 'use strict';
 
 // Detached process started by the hooks: waits until `job.at`, checks that Claude Code
-// still owns the terminal (and, for a resume, that the user has not come back), then types
-// the text and presses Enter. Wall-clock checks keep it correct across a machine suspend.
+// still owns the terminal and that the session still expects this text, then types
+// it and presses Enter. Wall-clock checks keep it correct across a machine suspend.
 
 const { execFileSync } = require('node:child_process');
 const { getPaths } = require('../lib/paths');
