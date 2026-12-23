@@ -1,5 +1,3 @@
-// Run with `claude plugin test .` (not part of npm test).
-
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, SessionState } from 'claude-code'
 

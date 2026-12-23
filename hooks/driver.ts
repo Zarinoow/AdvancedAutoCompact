@@ -1,8 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-// scripts/hook.js schedules the jobs in the session file, this module runs them.
-
 const TICK_MS = 5_000
 const HEARTBEAT_MS = 20_000
 const RETRY_MS = 15_000

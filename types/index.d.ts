@@ -25,7 +25,6 @@ export type AacMenu = {
   message: string
 }
 
-/** The session the driver looks after, and when it was opened (epoch seconds). */
 export type AacWatching = { id: string; since: number }
 
 declare module 'claude-code' {

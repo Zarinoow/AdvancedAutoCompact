@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-// Back end of hooks/driver.ts:
-//   driver.js files <sessionId>
-//   driver.js take <sessionId> <compact|resume> <since>
-//   driver.js log <sessionId> <json>
-//   driver.js settle <sessionId> <json>     log, and end the compaction job
-
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
 const { DUE_KEYS, driverFiles, takeJob } = require('../lib/driver');
