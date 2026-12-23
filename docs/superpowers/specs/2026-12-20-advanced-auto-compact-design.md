@@ -192,3 +192,35 @@ can keep the same `resetsAt`.
 ## Revision: more terminals
 
 Typing (`/compact` and the resume prompt) goes through one detached Node process, `scripts/typer.js`, for every terminal, so it needs no POSIX shell. `lib/terminals.js` detects the terminal from its environment (tmux, WezTerm, kitty, Konsole, iTerm2, Terminal.app, Windows console, in that order) and builds the commands: `tmux send-keys`, `wezterm cli send-text`, `kitty @ send-text`, Konsole's D-Bus `sendText` (needs `EnableSecuritySensitiveDBusAPI=true`), AppleScript for the two macOS terminals, and `WriteConsoleInput` from PowerShell on Windows. `lib/claude-process.js` finds the CLI process by walking up from the hook; before typing, the typer checks that this process still owns its terminal's foreground process group (on Windows: that it is still alive). Konsole was verified live; WezTerm, the macOS terminals and Windows are untested.
+
+## Revision: plugin API (2026-12-23)
+
+IDE terminals (JetBrains among them) cannot be typed into, so they had no `/compact` and no
+auto-resume. A hooks module can call `$.session.compact()` and `$.prompt.submit()` instead.
+
+Approaches:
+
+- **Picked:** the hooks keep every decision and write due times (`compactDueAt`,
+  `resumeDueAt`) to the session file; `hooks/driver.ts` polls it and runs them.
+- Moving the decisions into the module: one runtime less, but a rewrite of tested code, and
+  nothing left for versions of Claude Code without the API.
+- One long timer per job in the module: lost on a reload.
+
+How it works:
+
+- The module writes a heartbeat every 20 s. The hooks give it the job when the heartbeat is
+  under 60 s old, else they start the typer. A job belongs to one of them, never to both.
+- Clearing a due time cancels the job, so the existing rules (prompt, compaction, early
+  reset) needed no second mechanism.
+- `scripts/driver.js take` removes a due job under the session lock, so that it runs once.
+- Jobs wait while the session is busy. The exception is a resume during a turn the user
+  started: it is dropped, since the user is back.
+- A job missed while the session was closed is dropped when the session is reopened. After a
+  suspend the session is still open: the resume runs on wake-up, if within work hours.
+- A failed compaction is tried three times, 5 s apart, while the session stays frozen.
+- A session that draws nowhere (`claude -p`) gets no heartbeat.
+- `injector` gains `plugin`; choosing a terminal or `none` turns the API off.
+
+Verified live on Claude Code 2.1.354, without a detectable terminal: freeze, compaction with
+the summary instructions, resume after the reset, and a draft in the prompt box kept. The
+desktop app, IDE chat panels and a real suspend are untested.
