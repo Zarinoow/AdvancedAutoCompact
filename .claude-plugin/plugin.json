@@ -1,7 +1,7 @@
 {
   "name": "advanced-auto-compact",
   "description": "Freezes the session and compacts it while the prompt cache is warm, right before the 5-hour or weekly usage limit is reached, then resumes after the reset.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": {
     "name": "Zarinoow"
   },
