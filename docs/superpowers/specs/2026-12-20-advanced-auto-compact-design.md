@@ -220,17 +220,22 @@ How it works:
   which does not prevent it, and the cache would expire meanwhile. A refusal is tried again
   after 15 s, then less and less often, up to every 2 minutes. Only three failures in an idle
   session end the job. A permission prompt uses up no attempt.
-- A resume waits for an idle session, except during a turn the user started: it is dropped,
-  since the user is back.
+  Esc during the compaction ends the job too.
+- A resume does not wait for a background agent either, only for a notification's turn or an
+  open dialog. During a turn the user started it is dropped, since the user is back. When it
+  cannot be sent, it is tried again after 30 s and 60 s, unless the user came back.
 - A job missed while the session was closed is dropped when the session is reopened. The
   opening time is kept in `$.state`, which outlives a plugin reload but not the process.
   `$.session.usage().startedAt` does not fit: it is the first launch of a resumed session.
   After a suspend the session is still open: the resume runs on wake-up, if within work hours.
-- `$.prompt.submit()` refuses a text starting with `/`: a known command goes through
-  `$.command.run()`, an unknown one is replaced by the default resume prompt. It does not
+- `$.prompt.submit()` refuses a text starting with `/`: it goes through `$.command.run()`,
+  which knows the aliases that `$.command.list()` leaves out. An unknown command is replaced
+  by the default resume prompt, and logged. It does not
   attach `@file` mentions either, so such a prompt is typed when a terminal allows it.
 - A session that draws nowhere (`claude -p`) gets no heartbeat.
-- `injector` gains `plugin`; choosing a terminal or `none` turns the API off.
+- `injector` gains `plugin`; choosing a terminal or `none` turns the API off. A job already
+  given to the module is finished after a terminal is chosen, but dropped by `none`.
+- The scripts run from the plugin folder: `node` cannot start in a deleted worktree.
 
 Verified live on Claude Code 2.1.354, without a detectable terminal: freeze, compaction with
 the summary instructions, resume after the reset (text and slash command), a draft in the
