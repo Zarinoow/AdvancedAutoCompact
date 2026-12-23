@@ -214,12 +214,16 @@ How it works:
   session start), and an IDE terminal has no other way to resume.
 - Clearing a due time cancels the job, so the existing rules (prompt, compaction, early
   reset) needed no second mechanism.
-- `scripts/driver.js take` checks a due job against the current settings. It removes a resume
-  under the session lock, so that it runs once. A compaction stays due until it is settled.
+- `scripts/driver.js take` checks a due job against the current settings. A
+  compaction stays due until it is settled. A resume is leased for two minutes under the session
+  lock: it runs once, and comes back if a timeout or a reload cuts its sending short.
+- Taking a resume lifts the freeze: a command that runs as a fork may not raise
+  `UserPromptSubmit`, which does it otherwise.
 - A compaction does not wait for an idle session: `busy` also covers a background agent alone,
   which does not prevent it, and the cache would expire meanwhile. A refusal is tried again
-  after 15 s, then less and less often, up to every 2 minutes. Only three failures in an idle
-  session end the job. A permission prompt uses up no attempt.
+  after 15 s, then less and less often, up to every 2 minutes. Any other error may
+  have spent a request over the whole context: the third one ends the job, even beside an agent.
+  A permission prompt uses up no attempt.
   Esc during the compaction ends the job too.
 - A resume does not wait for a background agent either, only for a notification's turn or an
   open dialog. During a turn the user started it is dropped, since the user is back. When it
@@ -232,7 +236,8 @@ How it works:
   which knows the aliases that `$.command.list()` leaves out. An unknown command is replaced
   by the default resume prompt, and logged. It does not
   attach `@file` mentions either, so such a prompt is typed when a terminal allows it.
-- A session that draws nowhere (`claude -p`) gets no heartbeat.
+- A session that never drew anywhere (`claude -p`) gets no heartbeat. One whose remote client
+  has left goes on.
 - `injector` gains `plugin`; choosing a terminal or `none` turns the API off. A job already
   given to the module is finished after a terminal is chosen, but dropped by `none`.
 - The scripts run from the plugin folder: `node` cannot start in a deleted worktree.
