@@ -1,15 +1,23 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 // scripts/hook.js schedules the jobs in the session file, this module runs them.
 
 const TICK_MS = 5_000
 const HEARTBEAT_MS = 20_000
-const COMPACT_ATTEMPTS = 3
+const RETRY_MS = 15_000
+const MAX_RETRY_MS = 120_000
+const MAX_FAILURES = 3
 
-type Session = { phase?: string; turn?: string | null; compactDueAt?: number | null; resumeDueAt?: number | null }
+type Session = { turn?: string | null; compactDueAt?: number | null; resumeDueAt?: number | null }
 type Watched = { id: string; since: number; beatAt: number; sessionFile: string; heartbeatFile: string }
+type Job = { isTaken: boolean; text?: string; fallback?: string }
+
+// Outlives a plugin reload, but not the process: a reopened session starts over.
+const watching = atom({ plugin: 'advanced-auto-compact', key: 'watching' } as const, null, { shape: 'watching-1' })
 
 let watched: Watched | null = null
+let attempts = { dueAt: 0, count: 0, failures: 0, nextAt: 0 }
 let isTicking = false
 let lastError = ''
 
@@ -19,15 +27,24 @@ async function backEnd($: EngineInterface, ...args: string[]): Promise<unknown> 
   return run.stdout ? JSON.parse(run.stdout) : null
 }
 
-function log($: EngineInterface, id: string, entry: Record<string, unknown>): Promise<unknown> {
-  return backEnd($, 'log', id, JSON.stringify(entry))
+function report($: EngineInterface, error: unknown): void {
+  if (String(error) !== lastError) $.ui.log(`Advanced Auto Compact: ${String(error)}`)
+  lastError = String(error)
+}
+
+async function openedAt($: EngineInterface, id: string, now: number): Promise<number> {
+  const known = await read($, watching)
+  if (known?.id === id) return known.since
+  const since = Math.floor((now - TICK_MS) / 1000)
+  await update($, watching, () => ({ id, since }))
+  return since
 }
 
 async function watch($: EngineInterface, now: number): Promise<Watched> {
   const id = await $.session.id()
   if (watched?.id !== id) {
     const files = (await backEnd($, 'files', id)) as Pick<Watched, 'sessionFile' | 'heartbeatFile'>
-    watched = { ...files, id, since: Math.floor((now - TICK_MS) / 1000), beatAt: 0 }
+    watched = { ...files, id, since: await openedAt($, id, now), beatAt: 0 }
   }
   if (now - watched.beatAt >= HEARTBEAT_MS) {
     await $.fs.write(watched.heartbeatFile, String(Math.floor(now / 1000)))
@@ -44,6 +61,10 @@ async function readSession($: EngineInterface, file: string): Promise<Session> {
   }
 }
 
+function take($: EngineInterface, { id, since }: Watched, label: 'compact' | 'resume'): Promise<Job> {
+  return backEnd($, 'take', id, label, String(since)) as Promise<Job>
+}
+
 async function tryCompact($: EngineInterface): Promise<Record<string, unknown>> {
   try {
     const result = await $.session.compact()
@@ -54,51 +75,71 @@ async function tryCompact($: EngineInterface): Promise<Record<string, unknown>> 
   }
 }
 
-async function compact($: EngineInterface, { id, sessionFile }: Watched): Promise<void> {
-  let outcome = await tryCompact($)
-  for (let attempt = 2; outcome.error !== undefined && attempt <= COMPACT_ATTEMPTS; attempt += 1) {
-    await $.clock.sleep(TICK_MS)
-    if ((await readSession($, sessionFile)).phase !== 'frozen') return
-    outcome = await tryCompact($)
+async function compact($: EngineInterface, current: Watched, dueAt: number, now: number, isBusy: boolean): Promise<void> {
+  if (attempts.dueAt !== dueAt) attempts = { dueAt, count: 0, failures: 0, nextAt: 0 }
+  if (now < attempts.nextAt || !(await take($, current, 'compact')).isTaken) return
+
+  const outcome = await tryCompact($)
+  if (outcome.error !== undefined) {
+    // While busy, a refusal most likely means that a turn is still running.
+    if (!isBusy) attempts.failures += 1
+    attempts.nextAt = now + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** attempts.count)
+    attempts.count += 1
+    if (attempts.failures < MAX_FAILURES) return
   }
-  await log($, id, outcome)
+  attempts.nextAt = Infinity
+  await backEnd($, 'settle', current.id, JSON.stringify(outcome))
 }
 
-async function resume($: EngineInterface, id: string, text: string): Promise<void> {
-  const { drop } = await $.prompt.submit({ text, asUser: true })
-  await log($, id, drop === undefined ? { action: 'resumed-by-plugin' } : { action: 'plugin-resume-dropped', reason: drop })
+async function send($: EngineInterface, { text = '', fallback = '' }: Job): Promise<string | undefined> {
+  const [, command, args = ''] = /^\/(\S*)\s*([\s\S]*)$/.exec(text.trim()) ?? []
+  if (command === undefined) return (await $.prompt.submit({ text, asUser: true })).drop
+  if ((await $.command.list()).some(({ name }) => name === command)) {
+    await $.command.run({ command, args })
+    return undefined
+  }
+  // Claude Code refuses a plugin's prompt that starts with a slash.
+  return (await $.prompt.submit({ text: fallback, asUser: true })).drop
+}
+
+async function resume($: EngineInterface, id: string, job: Job): Promise<void> {
+  const drop = await send($, job)
+  await backEnd($, 'log', id, JSON.stringify(drop === undefined ? { action: 'resumed-by-plugin' } : { action: 'plugin-resume-dropped', reason: drop }))
 }
 
 async function tick($: EngineInterface): Promise<void> {
   if ((await $.session.surfaces()).length === 0) return
   const now = await $.clock.now()
   const current = await watch($, now)
-  const session = await readSession($, current.sessionFile)
-  const isDue = (at?: number | null) => typeof at === 'number' && at * 1000 <= now
-  const label = isDue(session.compactDueAt) ? 'compact' : isDue(session.resumeDueAt) ? 'resume' : null
-  if (!label) return
+  const { turn, compactDueAt, resumeDueAt } = await readSession($, current.sessionFile)
+  const isDue = (at?: number | null): at is number => typeof at === 'number' && at * 1000 <= now
+  if (!isDue(compactDueAt) && !isDue(resumeDueAt)) return
+
+  const { state } = await $.session.info()
+  const isIdle = !state || state.status === 'idle'
+  const isAsking = state?.status === 'waiting' && state.waitingFor !== 'dialog open'
+
+  // `busy` may be a background agent alone, which does not prevent a compaction.
+  if (isDue(compactDueAt) && !isAsking) await compact($, current, compactDueAt, now, !isIdle)
 
   // A turn started by the user cancels the resume: no need to wait for its end.
-  const isSettled = label === 'resume' && session.turn === 'user'
-  if (!isSettled && (await $.session.info()).state?.status === 'busy') return
-
-  const job = (await backEnd($, 'take', current.id, label, String(current.since))) as { isTaken: boolean; text?: string }
-  if (!job.isTaken) return
-  if (label === 'compact') await compact($, current)
-  else await resume($, current.id, job.text ?? '')
+  if (isDue(resumeDueAt) && (isIdle || turn === 'user')) {
+    const job = await take($, current, 'resume')
+    // Not awaited: a command can last a whole turn, and the heartbeat must go on.
+    if (job.isTaken) void resume($, current.id, job).catch((error) => report($, error))
+  }
 }
 
 export function startDriver($: EngineInterface): void {
-  $.clock.every(TICK_MS, () => {
+  const run = () => {
     if (isTicking) return
     isTicking = true
     void tick($)
-      .catch((error) => {
-        if (String(error) !== lastError) $.ui.log(`Advanced Auto Compact: ${String(error)}`)
-        lastError = String(error)
-      })
+      .catch((error) => report($, error))
       .finally(() => {
         isTicking = false
       })
-  })
+  }
+  run()
+  $.clock.every(TICK_MS, run)
 }

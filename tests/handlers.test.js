@@ -159,6 +159,44 @@ test('without a recent heartbeat the terminal takes over', () => {
   assert.equal(store.readSession(paths, 's1').resumeDueAt, null);
 });
 
+test('without a heartbeat nor a terminal, both jobs wait for the module to come back', () => {
+  const { paths, fire, logText } = setup({ terminal: { kind: 'none' }, claude: null });
+  beat(paths, NOW - 300);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(store.readSession(paths, 's1').compactDueAt, NOW + 3);
+  assert.equal(store.readSession(paths, 's1').resumeDueAt, NOW + 7200 + 120);
+  assert.match(logText(), /idle-compaction-fallback/);
+});
+
+test('a resume that cannot be typed is left to the module', () => {
+  const { paths, fire, injections, resumes } = setup({ claude: null });
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(injections().length, 1);
+  assert.equal(resumes().length, 0);
+  assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+  assert.equal(store.readSession(paths, 's1').resumeDueAt, NOW + 7200 + 120);
+});
+
+test('a resume prompt that mentions a file is typed when a terminal allows it', () => {
+  const config = { resumePrompt: 'Continue the plan in @PLAN.md' };
+  const typed = setup({ config });
+  beat(typed.paths);
+  typed.fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(typed.injections().length, 0);
+  assert.equal(typed.resumes().length, 1);
+  assert.equal(store.readSession(typed.paths, 's1').resumeDueAt, null);
+
+  const ide = setup({ config, terminal: { kind: 'none' } });
+  beat(ide.paths);
+  ide.fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(store.readSession(ide.paths, 's1').resumeDueAt, NOW + 7200 + 120);
+
+  const email = setup({ config: { resumePrompt: 'Tell me@example.com it is done' } });
+  beat(email.paths);
+  email.fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(email.resumes().length, 0);
+});
+
 test('a chosen terminal, or none, is respected even when the plugin could do it', () => {
   for (const [injector, typed] of [['tmux', 1], ['none', 0]]) {
     const { paths, fire, injections } = setup({ config: { injector }, terminal: typed ? TMUX : { kind: 'none' } });
@@ -166,6 +204,7 @@ test('a chosen terminal, or none, is respected even when the plugin could do it'
     fire('PostToolUse', { tool_name: 'Bash' });
     assert.equal(injections().length, typed);
     assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+    assert.equal(store.readSession(paths, 's1').resumeDueAt, null);
   }
 });
 

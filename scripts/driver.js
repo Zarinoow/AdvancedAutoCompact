@@ -5,6 +5,7 @@
 //   driver.js files <sessionId>
 //   driver.js take <sessionId> <compact|resume> <since>
 //   driver.js log <sessionId> <json>
+//   driver.js settle <sessionId> <json>     log, and end the compaction job
 
 const { getPaths } = require('../lib/paths');
 const { loadConfig } = require('../lib/config');
@@ -15,7 +16,8 @@ function main([command, sessionId, ...rest]) {
   const paths = getPaths(process.env);
   if (!sessionId) throw new Error('missing session id');
   if (command === 'files') return driverFiles(paths, sessionId);
-  if (command === 'log') return store.appendLog(paths, { sessionId, ...JSON.parse(rest[0]) });
+  if (command === 'settle') store.updateSession(paths, sessionId, { compactDueAt: null });
+  if (command === 'log' || command === 'settle') return store.appendLog(paths, { sessionId, ...JSON.parse(rest[0]) });
   if (command === 'take' && DUE_KEYS[rest[0]]) {
     const ctx = { paths, config: loadConfig(paths), now: Math.floor(Date.now() / 1000) };
     return takeJob(ctx, sessionId, rest[0], Number(rest[1]) || 0);

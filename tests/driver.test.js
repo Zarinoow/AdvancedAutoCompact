@@ -35,12 +35,11 @@ test('a session is driven while its heartbeat is recent', () => {
   assert.equal(isDriven(paths, 's1', NOW), false);
 });
 
-test('a due job is taken once', () => {
+test('a compaction stays due until it is settled, a resume is taken once', () => {
   const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW, resumeDueAt: NOW });
   assert.deepEqual(take('compact'), { isTaken: true });
-  assert.equal(session().compactDueAt, null);
-  assert.deepEqual(take('compact'), { isTaken: false });
-  assert.deepEqual(take('resume'), { isTaken: true, text: DEFAULT_CONFIG.resumePrompt });
+  assert.equal(session().compactDueAt, NOW);
+  assert.deepEqual(take('resume'), { isTaken: true, text: DEFAULT_CONFIG.resumePrompt, fallback: DEFAULT_CONFIG.resumePrompt });
   assert.deepEqual(take('resume'), { isTaken: false });
 });
 
@@ -65,6 +64,8 @@ test('no resume over the turn of a user who came back, outside work hours, or on
     [{}, { workHours: { ...ALL_DAY, days: [] } }, /outside-work-hours/],
     [{}, { autoResume: false }, /disabled/],
     [{}, { enabled: false }, /disabled/],
+    [{}, { injector: 'none' }, /plugin-api-turned-off/],
+    [{}, { injector: 'tmux' }, /plugin-api-turned-off/],
   ];
   for (const [session, config, reason] of cases) {
     const s = setup({ resumeDueAt: NOW, ...session });
@@ -72,6 +73,12 @@ test('no resume over the turn of a user who came back, outside work hours, or on
     assert.equal(s.session().resumeDueAt, null);
     assert.match(fs.readFileSync(s.paths.logFile, 'utf8'), reason);
   }
+});
+
+test('a compaction is dropped once the plugin API is turned off', () => {
+  const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW });
+  assert.deepEqual(take('compact', { config: { injector: 'none' } }), { isTaken: false });
+  assert.equal(session().compactDueAt, null);
 });
 
 test('a late compaction ignores work hours', () => {
@@ -90,6 +97,9 @@ test('driver.js answers the module in JSON', () => {
   const now = Math.floor(Date.now() / 1000);
   store.updateSession(paths, 's1', { phase: 'frozen', compactDueAt: now - 1 });
   assert.deepEqual(run('take', 's1', 'compact', String(now - 10)), { isTaken: true });
-  assert.equal(run('log', 's1', JSON.stringify({ action: 'compacted-by-plugin', after: 10 })), null);
+  assert.equal(run('log', 's1', JSON.stringify({ action: 'resumed-by-plugin' })), null);
+  assert.equal(store.readSession(paths, 's1').compactDueAt, now - 1);
+  assert.equal(run('settle', 's1', JSON.stringify({ action: 'compacted-by-plugin', after: 10 })), null);
+  assert.equal(store.readSession(paths, 's1').compactDueAt, null);
   assert.match(fs.readFileSync(paths.logFile, 'utf8'), /"sessionId":"s1","action":"compacted-by-plugin","after":10/);
 });
