@@ -17,6 +17,12 @@
     "Stop": [
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.js\" Stop", "timeout": 10 } ] }
     ],
+    "StopFailure": [
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.js\" StopFailure", "timeout": 10 } ] }
+    ],
+    "Interrupt": [
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.js\" Interrupt", "timeout": 10 } ] }
+    ],
     "PreCompact": [
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.js\" PreCompact", "timeout": 10 } ] }
     ],

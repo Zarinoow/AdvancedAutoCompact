@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const store = require('../lib/store');
 const { DEFAULT_CONFIG } = require('../lib/config');
+const { skipReason } = require('../lib/typer');
 const { handleEvent, SUMMARY_INSTRUCTIONS } = require('../lib/handlers');
 const { makeTempPaths } = require('./helpers');
 
@@ -56,7 +57,6 @@ test('a hot PostToolUse freezes at once, types /compact and schedules the resume
     text: '/compact',
     sessionId: 's1',
     scheduledAt: NOW,
-    requireNoUserPrompt: false,
   }]);
   assert.deepEqual(resumes(), [{
     label: 'resume',
@@ -66,7 +66,6 @@ test('a hot PostToolUse freezes at once, types /compact and schedules the resume
     text: DEFAULT_CONFIG.resumePrompt,
     sessionId: 's1',
     scheduledAt: NOW,
-    requireNoUserPrompt: true,
   }]);
 });
 
@@ -159,18 +158,207 @@ test('hold freezes without typing /compact', () => {
   assert.equal(injections().length, 0);
 });
 
-test('a user prompt unfreezes and suppresses freezing until the reset', () => {
-  const { fire, phase, paths } = setup({ session: FROZEN });
+const COOL = { usedPercentage: 5, resetsAt: NOW + 7200 };
+
+function setFiveHour(paths, fiveHour) {
+  store.writeLimits(paths, { ...store.readLimits(paths), fiveHour });
+}
+
+const typeable = (paths, job) => skipReason(job, store.readSession(paths, 's1'), () => true) === null;
+
+test('a user prompt grants one turn, then the session is compacted', () => {
+  const { fire, phase, injections } = setup({ session: FROZEN });
   const out = fire('UserPromptSubmit', { prompt: 'keep going' });
   assert.match(out.systemMessage, /Advanced Auto Compact/);
   assert.equal(phase(), 'running');
-  const session = store.readSession(paths, 's1');
-  assert.equal(session.suppressedUntil, NOW + 7200);
-  assert.equal(session.lastUserPromptAt, NOW);
   assert.equal(fire('PostToolUse', { tool_name: 'Bash' }), null);
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash', agent_id: 'a1' }), null);
+  assert.equal(phase(), 'running');
+  fire('Stop', {});
+  assert.equal(phase(), 'frozen');
+  assert.equal(injections().length, 1);
 });
 
-test('any user prompt is recorded so a pending resume is skipped', () => {
+test('the resume survives a prompt sent before the reset, and is not scheduled twice', () => {
+  const { fire, paths, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  fire('Stop', {});
+  assert.equal(resumes().length, 1);
+  assert.equal(typeable(paths, resumes()[0]), true);
+});
+
+test('a prompt sent after the reset cancels the resume, even with an old reading', () => {
+  const { ctx, fire, paths, phase, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  ctx.now = NOW + 7200 + 30;
+  assert.equal(fire('UserPromptSubmit', { prompt: 'back' }), null);
+  assert.equal(phase(), 'running');
+  assert.equal(typeable(paths, resumes()[0]), false);
+});
+
+test('a session still working after the reset cancels its resume', () => {
+  const { ctx, fire, paths, resumes } = setup({ fiveHour: { usedPercentage: 99, resetsAt: NOW + 1800 } });
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('UserPromptSubmit', { prompt: 'long task' });
+  assert.equal(typeable(paths, resumes()[0]), false);
+  ctx.now = NOW + 1800 + 30;
+  fire('Stop', {});
+  assert.equal(typeable(paths, resumes()[0]), false);
+});
+
+test('a turn cut by the limit or interrupted keeps the resume', () => {
+  for (const event of ['StopFailure', 'Interrupt']) {
+    const { fire, paths, resumes } = setup();
+    fire('PostToolUse', { tool_name: 'Bash' });
+    fire('UserPromptSubmit', { prompt: 'keep going' });
+    assert.equal(typeable(paths, resumes()[0]), false);
+    fire(event, {});
+    assert.equal(typeable(paths, resumes()[0]), true);
+  }
+});
+
+test('a background notification after the reset keeps the resume', () => {
+  const { ctx, fire, paths, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('PostCompact', { trigger: 'manual' });
+  ctx.now = NOW + 7200 + 30;
+  fire('UserPromptSubmit', { prompt: '<task-notification>done' });
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('Stop', {});
+  assert.equal(typeable(paths, resumes()[0]), true);
+});
+
+const WEEKLY_HOT = { usedPercentage: 99.5, resetsAt: NOW + 86400 };
+
+function setWeekly(paths, sevenDay) {
+  store.writeLimits(paths, { ...store.readLimits(paths), sevenDay });
+}
+
+test('a prompt after the awaited reset cancels the resume even if another window is close', () => {
+  const { ctx, fire, paths, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  setWeekly(paths, WEEKLY_HOT);
+  ctx.now = NOW + 7200 + 30;
+  fire('UserPromptSubmit', { prompt: 'back' });
+  fire('Interrupt', {});
+  assert.equal(typeable(paths, resumes()[0]), false);
+});
+
+test('a later reset outside work hours cancels the resume of the first one', () => {
+  const { ctx, fire, paths, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  setWeekly(paths, WEEKLY_HOT);
+  ctx.config.workHours = { ...ALL_DAY, days: [] };
+  fire('Stop', {});
+  assert.equal(resumes().length, 1);
+  assert.equal(typeable(paths, resumes()[0]), false);
+});
+
+test('the resume prompt typed by the plugin gets no free turn', () => {
+  const { fire, paths, phase } = setup({ session: { ...FROZEN, freezeAction: 'hold' } });
+  setWeekly(paths, WEEKLY_HOT);
+  assert.equal(fire('UserPromptSubmit', { prompt: DEFAULT_CONFIG.resumePrompt }), null);
+  assert.equal(phase(), 'running');
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }).continue, false);
+});
+
+test('a session compacted during its free turn is not compacted again', () => {
+  const { fire, phase, injections } = setup({ session: FROZEN });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  fire('PostCompact', { trigger: 'auto' });
+  fire('Stop', {});
+  assert.equal(phase(), 'running');
+  assert.equal(injections().length, 0);
+});
+
+test('an interrupted free turn goes on with the next prompt but not with a notification', () => {
+  const { fire, phase } = setup({ session: FROZEN });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  fire('Interrupt', {});
+  fire('UserPromptSubmit', { prompt: 'rather this' });
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }), null);
+  fire('Interrupt', {});
+  fire('UserPromptSubmit', { prompt: '<task-notification>done' });
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }).continue, false);
+  assert.equal(phase(), 'frozen');
+});
+
+test('a subagent racing the main agent does not cancel its /compact', () => {
+  const { ctx, fire, paths, injections } = setup();
+  const locate = ctx.locate;
+  // The main agent freezes the session after the subagent hook has read it.
+  let raced = false;
+  ctx.config = new Proxy(ctx.config, {
+    get(target, key) {
+      if (key === 'dryRun' && !raced) {
+        raced = true;
+        handleEvent('PostToolUse', { session_id: 's1', tool_name: 'Bash' }, { ...ctx, config: { ...target }, locate });
+      }
+      return target[key];
+    },
+  });
+  fire('PostToolUse', { tool_name: 'Bash', agent_id: 'a1' });
+  assert.equal(injections().length, 1);
+  assert.equal(typeable(paths, injections()[0]), true);
+});
+
+test('a resume scheduled by an older version is scheduled again', () => {
+  const { fire, resumes } = setup({ session: { ...FROZEN, resumeScheduledFor: NOW + 7200 } });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  fire('Stop', {});
+  assert.equal(resumes().length, 1);
+});
+
+test('a prompt during the pause drops the /compact not typed yet', () => {
+  const { ctx, fire, paths, injections } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(typeable(paths, injections()[0]), true);
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  assert.equal(typeable(paths, injections()[0]), false);
+  ctx.now = NOW + 60;
+  fire('Stop', {});
+  assert.equal(typeable(paths, injections()[0]), false);
+  assert.equal(typeable(paths, injections()[1]), true);
+});
+
+test('an early reset re-arms everything although the reset time is unchanged', () => {
+  const { ctx, fire, paths, phase, injections, resumes } = setup();
+  fire('PostToolUse', { tool_name: 'Bash' });
+  fire('PostCompact', { trigger: 'manual' });
+  setFiveHour(paths, COOL);
+  ctx.now = NOW + 60;
+  fire('UserPromptSubmit', { prompt: 'limit was reset' });
+  assert.equal(typeable(paths, resumes()[0]), false);
+
+  setFiveHour(paths, { usedPercentage: 99, resetsAt: NOW + 7200 });
+  ctx.now = NOW + 120;
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }).continue, false);
+  assert.equal(phase(), 'frozen');
+  assert.equal(injections().length, 2);
+  assert.equal(resumes().length, 2);
+  assert.equal(typeable(paths, resumes()[0]), false);
+  assert.equal(typeable(paths, resumes()[1]), true);
+});
+
+test('an early reset seen only during the turn ends the free turn', () => {
+  const { fire, paths, phase } = setup({ session: FROZEN });
+  fire('UserPromptSubmit', { prompt: 'keep going' });
+  setFiveHour(paths, COOL);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  setFiveHour(paths, { usedPercentage: 99, resetsAt: NOW + 7200 });
+  assert.equal(fire('PostToolUse', { tool_name: 'Bash' }).continue, false);
+  assert.equal(phase(), 'frozen');
+});
+
+test('a suppression left by an older version is ignored', () => {
+  const { fire, phase } = setup({ session: { suppressedUntil: NOW + 7200 } });
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(phase(), 'frozen');
+});
+
+test('any user prompt is recorded', () => {
   const { fire, paths } = setup();
   fire('UserPromptSubmit', { prompt: 'hello' });
   assert.equal(store.readSession(paths, 's1').lastUserPromptAt, NOW);

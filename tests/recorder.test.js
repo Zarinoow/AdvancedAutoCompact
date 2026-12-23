@@ -42,6 +42,28 @@ test('keeps the previous limits when rate_limits is absent', () => {
   assert.equal(store.readLimits(paths).observedAt, NOW);
 });
 
+function report(paths, sessionId, used, now) {
+  recordStatus({ ...INPUT, session_id: sessionId, rate_limits: { five_hour: { used_percentage: used, resets_at: NOW + 7200 } } }, paths, now);
+  return store.readLimits(paths);
+}
+
+test('an idle session repeating an old reading does not hide a newer one', () => {
+  const paths = makeTempPaths();
+  report(paths, 'idle', 96, NOW);
+  report(paths, 'busy', 99, NOW + 10);
+  assert.equal(report(paths, 'idle', 96, NOW + 20).fiveHour.usedPercentage, 99);
+  assert.equal(report(paths, 'busy', 5, NOW + 30).fiveHour.usedPercentage, 5);
+  assert.equal(report(paths, 'idle', 96, NOW + 40).fiveHour.usedPercentage, 5);
+  assert.equal(report(paths, 'busy', 5, NOW + 50).observedAt, NOW + 50);
+});
+
+test('a window missing from a reading keeps its last value until it resets', () => {
+  const paths = makeTempPaths();
+  recordStatus(INPUT, paths, NOW);
+  assert.equal(report(paths, 's1', 50, NOW + 10).sevenDay.usedPercentage, 93.2);
+  assert.equal(report(paths, 's1', 51, NOW + 86401).sevenDay, null);
+});
+
 test('estimates the cache expiry from the TTL when expires_at is missing', () => {
   const paths = makeTempPaths();
   recordStatus({ ...INPUT, prompt_cache: { ttl: '5m' } }, paths, NOW);
