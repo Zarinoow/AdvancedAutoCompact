@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const store = require('../lib/store');
 const { DEFAULT_CONFIG } = require('../lib/config');
-const { driverFiles, isDriven, takeJob } = require('../lib/driver');
+const { driverFiles, failResume, isDriven, takeJob } = require('../lib/driver');
 const { makeTempPaths } = require('./helpers');
 
 const NOW = 1_000_000;
@@ -64,8 +64,8 @@ test('no resume over the turn of a user who came back, outside work hours, or on
     [{}, { workHours: { ...ALL_DAY, days: [] } }, /outside-work-hours/],
     [{}, { autoResume: false }, /disabled/],
     [{}, { enabled: false }, /disabled/],
-    [{}, { injector: 'none' }, /plugin-api-turned-off/],
-    [{}, { injector: 'tmux' }, /plugin-api-turned-off/],
+    [{}, { injector: 'none' }, /disabled/],
+    [{}, { dryRun: true }, /disabled/],
   ];
   for (const [session, config, reason] of cases) {
     const s = setup({ resumeDueAt: NOW, ...session });
@@ -75,10 +75,43 @@ test('no resume over the turn of a user who came back, outside work hours, or on
   }
 });
 
-test('a compaction is dropped once the plugin API is turned off', () => {
-  const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW });
-  assert.deepEqual(take('compact', { config: { injector: 'none' } }), { isTaken: false });
-  assert.equal(session().compactDueAt, null);
+test('a compaction is dropped once the plugin may not act', () => {
+  for (const config of [{ enabled: false }, { dryRun: true }, { injector: 'none' }]) {
+    const { take, session } = setup({ phase: 'frozen', compactDueAt: NOW });
+    assert.deepEqual(take('compact', { config }), { isTaken: false });
+    assert.equal(session().compactDueAt, null);
+  }
+});
+
+test('a job given to the module is finished after a terminal is chosen', () => {
+  const { take } = setup({ phase: 'frozen', compactDueAt: NOW, resumeDueAt: NOW });
+  assert.equal(take('compact', { config: { injector: 'tmux' } }).isTaken, true);
+  assert.equal(take('resume', { config: { injector: 'tmux' } }).isTaken, true);
+});
+
+test('a failed resume is tried again twice, then logged as lost', () => {
+  const { paths, session } = setup({ resumeScheduledFor: NOW - 100, resumeDueAt: null });
+  const fail = () => failResume({ paths, now: NOW }, 's1', 'host limit');
+  fail();
+  assert.equal(session().resumeDueAt, NOW + 30);
+  store.updateSession(paths, 's1', { resumeDueAt: null });
+  fail();
+  assert.equal(session().resumeDueAt, NOW + 60);
+  store.updateSession(paths, 's1', { resumeDueAt: null });
+  fail();
+  assert.equal(session().resumeDueAt, null);
+  const log = fs.readFileSync(paths.logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(log.map(({ action, error, retryAt }) => [action, error, retryAt]), [
+    ['plugin-resume-failed', 'host limit', NOW + 30],
+    ['plugin-resume-failed', 'host limit', NOW + 60],
+    ['plugin-resume-failed', 'host limit', null],
+  ]);
+});
+
+test('a failed resume is not tried again once the user is back', () => {
+  const { paths, session } = setup({ resumeScheduledFor: null, resumeDueAt: null });
+  failResume({ paths, now: NOW }, 's1', 'interrupted');
+  assert.equal(session().resumeDueAt, null);
 });
 
 test('a late compaction ignores work hours', () => {
@@ -101,5 +134,8 @@ test('driver.js answers the module in JSON', () => {
   assert.equal(store.readSession(paths, 's1').compactDueAt, now - 1);
   assert.equal(run('settle', 's1', JSON.stringify({ action: 'compacted-by-plugin', after: 10 })), null);
   assert.equal(store.readSession(paths, 's1').compactDueAt, null);
+  store.updateSession(paths, 's1', { resumeScheduledFor: now });
+  assert.equal(run('retry', 's1', 'host limit'), null);
+  assert.ok(store.readSession(paths, 's1').resumeDueAt >= now + 30);
   assert.match(fs.readFileSync(paths.logFile, 'utf8'), /"sessionId":"s1","action":"compacted-by-plugin","after":10/);
 });

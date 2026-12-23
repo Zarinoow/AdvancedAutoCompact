@@ -19,8 +19,13 @@ let attempts = { dueAt: 0, count: 0, failures: 0, nextAt: 0 }
 let isTicking = false
 let lastError = ''
 
+// The API gives these errors no code, only a text.
+export const isCancellation = (error: unknown): boolean => /compaction cancell?ed/i.test(String(error))
+export const isUnknownCommand = (error: unknown): boolean => /no command named/i.test(String(error))
+
 async function backEnd($: EngineInterface, ...args: string[]): Promise<unknown> {
-  const run = await $.process.run(['node', `${$.plugin.root}/scripts/driver.js`, ...args], { timeoutMs: 15_000 })
+  // The session's working directory may be gone.
+  const run = await $.process.run(['node', `${$.plugin.root}/scripts/driver.js`, ...args], { cwd: $.plugin.root, timeoutMs: 15_000 })
   if (run.exitCode !== 0) throw new Error(run.stderr.trim() || 'scripts/driver.js failed')
   return run.stdout ? JSON.parse(run.stdout) : null
 }
@@ -69,6 +74,7 @@ async function tryCompact($: EngineInterface): Promise<Record<string, unknown>> 
     if (result.skip !== undefined) return { action: 'plugin-compact-skipped', reason: result.skip }
     return { action: 'compacted-by-plugin', before: result.tokensBefore, after: result.tokensAfter }
   } catch (error) {
+    if (isCancellation(error)) return { action: 'plugin-compact-cancelled' }
     return { action: 'plugin-compact-failed', error: String(error) }
   }
 }
@@ -89,20 +95,31 @@ async function compact($: EngineInterface, current: Watched, dueAt: number, now:
   await backEnd($, 'settle', current.id, JSON.stringify(outcome))
 }
 
-async function send($: EngineInterface, { text = '', fallback = '' }: Job): Promise<string | undefined> {
+async function send($: EngineInterface, { text = '', fallback = '' }: Job): Promise<{ unknownCommand?: string }> {
   const [, command, args = ''] = /^\/(\S*)\s*([\s\S]*)$/.exec(text.trim()) ?? []
-  if (command === undefined) return (await $.prompt.submit({ text, asUser: true })).drop
-  if ((await $.command.list()).some(({ name }) => name === command)) {
-    await $.command.run({ command, args })
-    return undefined
+  if (command !== undefined) {
+    try {
+      await $.command.run({ command, args })
+      return {}
+    } catch (error) {
+      if (!isUnknownCommand(error)) throw error
+    }
   }
   // Claude Code refuses a plugin's prompt that starts with a slash.
-  return (await $.prompt.submit({ text: fallback, asUser: true })).drop
+  const { drop } = await $.prompt.submit({ text: command === undefined ? text : fallback, asUser: true })
+  if (drop !== undefined) throw new Error(drop)
+  return command === undefined ? {} : { unknownCommand: command }
 }
 
 async function resume($: EngineInterface, id: string, job: Job): Promise<void> {
-  const drop = await send($, job)
-  await backEnd($, 'log', id, JSON.stringify(drop === undefined ? { action: 'resumed-by-plugin' } : { action: 'plugin-resume-dropped', reason: drop }))
+  let sent: { unknownCommand?: string }
+  try {
+    sent = await send($, job)
+  } catch (error) {
+    await backEnd($, 'retry', id, String(error))
+    return
+  }
+  await backEnd($, 'log', id, JSON.stringify({ action: 'resumed-by-plugin', ...sent }))
 }
 
 async function tick($: EngineInterface): Promise<void> {
@@ -117,11 +134,12 @@ async function tick($: EngineInterface): Promise<void> {
   const isIdle = !state || state.status === 'idle'
   const isAsking = state?.status === 'waiting' && state.waitingFor !== 'dialog open'
 
-  // `busy` may be a background agent alone, which does not prevent a compaction.
+  // `busy` may be a background agent alone, which prevents neither job.
   if (isDue(compactDueAt) && !isAsking) await compact($, current, compactDueAt, now, !isIdle)
 
   // A turn started by the user cancels the resume: no need to wait for its end.
-  if (isDue(resumeDueAt) && (isIdle || turn === 'user')) {
+  const isAgentAlone = state?.status === 'busy' && !turn
+  if (isDue(resumeDueAt) && (isIdle || isAgentAlone || turn === 'user')) {
     const job = await take($, current, 'resume')
     // Not awaited: a command can last a whole turn, and the heartbeat must go on.
     if (job.isTaken) void resume($, current.id, job).catch((error) => report($, error))

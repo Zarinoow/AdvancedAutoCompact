@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, SessionState } from 'claude-code'
 
+import { isCancellation, isUnknownCommand } from '../hooks/driver'
+
 const START = 1_000_000_000
 const START_S = START / 1000
 const SUMMARY = [{ role: 'user' as const, text: 'Summary.', toolUses: [], toolResults: [] }]
@@ -10,6 +12,7 @@ type World = {
   surfaces: ('terminal' | 'desktop')[]
   status: SessionState
   resumeText: string
+  drop: string | null
   session: Record<string, unknown>
   isLogBroken: boolean
   compact: () => { messages: typeof SUMMARY; tokensBefore: number; tokensAfter: number } | { skip: string }
@@ -21,12 +24,13 @@ function engine(on: On, overrides: Partial<World> = {}) {
     surfaces: ['terminal'],
     status: { status: 'idle' },
     resumeText: 'Continue.',
+    drop: null,
     session: { phase: 'running' },
     isLogBroken: false,
     compact: () => ({ messages: SUMMARY, tokensBefore: 300_000, tokensAfter: 20_000 }),
     ...overrides,
   }
-  const calls = { beats: [] as string[], driver: [] as string[][], compactions: 0, prompts: [] as string[], commands: [] as string[] }
+  const calls = { beats: [] as string[], driver: [] as string[][], compactions: 0, prompts: [] as string[], commands: [] as string[], folders: new Set<string | undefined>() }
   const clock = mock.clock(on, { now: START })
   on('command.register', () => ({ value: { command: 'aac' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -39,6 +43,7 @@ function engine(on: On, overrides: Partial<World> = {}) {
     return { value: undefined }
   })
   on('process.run', (_, e) => {
+    calls.folders.add(e.init?.cwd)
     const [command, id, label] = e.argv.slice(2)
     calls.driver.push(e.argv.slice(2))
     let answer: unknown = null
@@ -58,10 +63,10 @@ function engine(on: On, overrides: Partial<World> = {}) {
     return world.compact()
   })
   on('prompt.submit', (_, e) => {
+    if (world.drop) return { drop: world.drop }
     calls.prompts.push(e.text)
     return { text: e.text }
   })
-  on('command.list', () => ({ value: [{ name: 'continue-plan', description: '', source: 'user' as const }] }))
   on('command.run', { command: 'continue-plan' }, (_, e) => {
     calls.commands.push(`${e.command} ${e.args}`)
     return { text: '' }
@@ -153,6 +158,14 @@ test('a compaction that keeps failing in an idle session is given up and logged'
   expect(logged()[0]).toMatchObject({ action: 'plugin-compact-failed' })
 })
 
+test('the errors of Claude Code 2.1.354 are told apart', () => {
+  const cancelled = new Error('$.session.compact: Compaction canceled.')
+  const refused = new Error('$.session.compact: a turn is running (1327b4e7); the conversation compacts between turns')
+  const unknown = new Error('$.command.run: no command named /nope-x in this session')
+  expect([cancelled, refused, unknown].map(isCancellation)).toEqual([true, false, false])
+  expect([cancelled, refused, unknown].map(isUnknownCommand)).toEqual([false, false, true])
+})
+
 test('an unwritable log does not repeat a compaction', async ($, on) => {
   const { calls, clock } = engine(on, { session: FROZEN, isLogBroken: true })
   await $.session.start(TERMINAL)
@@ -195,11 +208,19 @@ test('a compaction still refused does not block a due resume', async ($, on) => 
   expect(calls.prompts).toEqual(['Continue.'])
 })
 
-test('a resume waits for an idle session, but a running user turn settles it at once', async ($, on) => {
-  const { world, calls, clock } = engine(on, { status: BUSY, session: { resumeDueAt: START_S + 3 } })
+test('a resume does not wait for a background agent', async ($, on) => {
+  const { calls, clock } = engine(on, { status: BUSY, session: { turn: null, resumeDueAt: START_S + 3 } })
+  await $.session.start(TERMINAL)
+  await clock.advance(10_000)
+  expect(calls.prompts).toEqual(['Continue.'])
+})
+
+test('a resume waits for a notification turn or an open dialog, but a user turn settles it at once', async ($, on) => {
+  const { world, calls, clock } = engine(on, { status: BUSY, session: { turn: 'system', resumeDueAt: START_S + 3 } })
   const taken = () => calls.driver.filter(([command]) => command === 'take').length
   await $.session.start(TERMINAL)
   await clock.advance(20_000)
+  world.session = { ...world.session, turn: null }
   world.status = { status: 'waiting', waitingFor: 'dialog open' }
   await clock.advance(20_000)
   expect(taken()).toBe(0)
@@ -208,16 +229,32 @@ test('a resume waits for an idle session, but a running user turn settles it at 
   expect(taken()).toBe(1)
 })
 
-test('a slash command resumes as a command, or as the default prompt when it does not exist', async ($, on) => {
-  const { world, calls, clock } = engine(on, { resumeText: '/continue-plan step 2', session: { resumeDueAt: START_S + 3 } })
+test('a resume that could not be sent is handed back to be tried again', async ($, on) => {
+  const { calls, clock, logged } = engine(on, { drop: 'host limit', session: { resumeDueAt: START_S + 3 } })
+  await $.session.start(TERMINAL)
+  await clock.advance(10_000)
+  const retry = calls.driver.find(([command]) => command === 'retry')
+  expect(retry?.[1]).toBe('s1')
+  expect(retry?.[2]).toMatch(/host limit/)
+  expect(logged()).toEqual([])
+})
+
+test('a slash command resumes as a command', async ($, on) => {
+  const { calls, clock, logged } = engine(on, { resumeText: '/continue-plan step 2', session: { resumeDueAt: START_S + 3 } })
   await $.session.start(TERMINAL)
   await clock.advance(10_000)
   expect(calls.commands).toEqual(['continue-plan step 2'])
   expect(calls.prompts).toEqual([])
-  world.resumeText = '/missing step 2'
-  world.session = { resumeDueAt: START_S + 12 }
+  expect(logged()).toEqual([{ action: 'resumed-by-plugin' }])
+})
+
+test('scripts run from the plugin folder, since the working directory may be gone', async ($, on) => {
+  const { calls, clock } = engine(on)
+  await $.session.start(TERMINAL)
+  await $.command.run({ command: 'aac', args: 'off', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 160 } })
   await clock.advance(10_000)
-  expect(calls.prompts).toEqual(['Go on.'])
+  expect(calls.folders.size).toBe(1)
+  expect([...calls.folders][0]).toBeDefined()
 })
 
 test('each session keeps the time it was opened', async ($, on) => {

@@ -177,6 +177,13 @@ test('a resume that cannot be typed is left to the module', () => {
   assert.equal(store.readSession(paths, 's1').resumeDueAt, NOW + 7200 + 120);
 });
 
+test('a new resume starts with all its attempts', () => {
+  const { paths, fire } = setup({ session: { resumeFailures: 3 } });
+  beat(paths);
+  fire('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(store.readSession(paths, 's1').resumeFailures, 0);
+});
+
 test('a resume prompt that mentions a file is typed when a terminal allows it', () => {
   const config = { resumePrompt: 'Continue the plan in @PLAN.md' };
   const typed = setup({ config });
